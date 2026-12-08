@@ -55,6 +55,7 @@ function unmLiveCleanupCapture(array &$j,?string $only=null): void {
     $m=$j['cleanupManifest']??['schemaVersion'=>1,'jobId'=>$j['id'],'vmUuid'=>$j['vmUuid'],'role'=>$j['role'],'objects'=>[]];
     foreach(unmLiveCleanupExpected($j) as $o){if($only!==null&&$only!==$o['path'])continue;if(isset($m['objects'][$o['id']]))continue;
         $o['identity']=$o['kind']==='zvol'?unmLiveZvolInspect($o['path']):unmLiveCleanupFileIdentity($o['path'],$o['kind']==='tpm');
+        if($o['kind']==='image'&&$j['role']==='source')foreach($j['spec']['sourceAliasProof']??[] as $p)if($p['path']===$o['path']&&$p['identity']!==$o['identity'])throw new RuntimeException('Live user-share identity changed before cleanup capture.');
         if($o['kind']==='zvol'&&$j['role']==='source')foreach(unmLiveDisks($j['spec']) as $disk)if($disk['path']===$o['path']&&$o['identity']!==($disk['volume']??null))throw new RuntimeException('Retained zvol admission identity changed.');$m['objects'][$o['id']]=$o;
     }
     $j['cleanupManifest']=$m;unmLiveStoreJob($j);unmLiveCommand(['sync','-f',unmLiveJobPath($j['id'])]);
@@ -169,6 +170,7 @@ function unmLiveCleanupAbsentState(array $o): bool {
 function unmLiveCleanupInspect(array $j,array $o): array {
     if($o['kind']==='zvol'){unmLiveCleanupZvolGuard($o);$used=trim(unmLiveCommand(['zfs','get','-Hp','-o','value','used',$o['identity']['dataset']]));if(!ctype_digit($used))throw new RuntimeException('Retained zvol allocation unavailable.');return ['identity'=>$o['identity'],'allocatedBytes'=>(int)$used,'logicalBytes'=>$o['identity']['volsize']];}
     if(unmLiveCleanupAbsentState($o))return ['identity'=>$o['identity'],'alreadyAbsent'=>true,'allocatedBytes'=>0,'logicalBytes'=>0];
+    if($o['kind']==='image'&&($j['role']??null)==='source'&&!empty($j['spec']['sourceAliases']))unmLiveSourceAliasProof($j['spec'],null,$o['path']);
     if(unmLiveCleanupFileIdentity($o['path'],$o['kind']==='tpm')!==$o['identity'])throw new RuntimeException('Retained file/directory identity changed.');unmLiveFileSystem($o['path']);unmHostStateNoNestedMounts($o['path']);
     if($o['kind']==='tpm'||$o['kind']==='nvram'){$e=unmHostStateEvidence($o['path'],$o['kind'],$j['vmUuid']);if(empty($e['cleanupAllowed']))throw new RuntimeException('Host-state path is not cleanup-safe.');$bytes=0;foreach($e['entries'] as $relative=>$entry){$p=$o['path'].($relative!==''?'/'.$relative:'');$s=lstat($p);$bytes+=$s['blocks']*512;}return ['identity'=>$o['identity'],'evidence'=>$e,'allocatedBytes'=>$bytes,'logicalBytes'=>$bytes];}
     $s=lstat($o['path']);$info=json_decode(unmLiveCommand(['qemu-img','info','--force-share','--output=json',$o['path']]),true,32,JSON_THROW_ON_ERROR);

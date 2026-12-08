@@ -6,7 +6,8 @@ require_once __DIR__.'/live-firmware.php';
 require_once __DIR__.'/live-storage.php';
 require_once __DIR__.'/live-zvol-native.php';
 require_once __DIR__.'/live-tpm.php';
-function unmLiveNativeHelperHash(): string {return hash('sha256',hash_file('sha256',__FILE__).hash_file('sha256',__DIR__.'/live-firmware.php').hash_file('sha256',__DIR__.'/live-storage.php').hash_file('sha256',__DIR__.'/live-zvol-native.php').hash_file('sha256',__DIR__.'/live-tpm.php').hash_file('sha256',__DIR__.'/xml-canonical.php'));}
+require_once __DIR__.'/clipboard-channel.php';
+function unmLiveNativeHelperHash(): string {return hash('sha256',hash_file('sha256',__FILE__).hash_file('sha256',__DIR__.'/live-firmware.php').hash_file('sha256',__DIR__.'/live-storage.php').hash_file('sha256',__DIR__.'/live-zvol-native.php').hash_file('sha256',__DIR__.'/live-tpm.php').hash_file('sha256',__DIR__.'/xml-canonical.php').hash_file('sha256',__DIR__.'/clipboard-channel.php'));}
 /** Bounded CPU sets; physical availability is checked asynchronously on the receiver. */
 function unmLiveCpuSet(string $set): array {
     if($set===''||strlen($set)>8192||!preg_match('/\A[0-9^,-]+\z/D',$set))throw new RuntimeException('Use a CPU list such as 0-3,8-11.');$out=[];
@@ -65,12 +66,17 @@ function unmLiveNativeBinding(array $d,array $r): void {
     $firmware=unmLiveFirmwareXml($xp,$d['uuid']);
     if(($r['firmware']??null)!==$firmware)throw new RuntimeException('Live-managed VM firmware binding changed.');
     if(($r['tpm']??null)!==unmLiveTpmXml($xp,$d['uuid']))throw new RuntimeException('Live-managed VM TPM binding changed.');
+    if(($r['clipboardChannel']??null)!==unmClipboardChannelXml($xp))throw new RuntimeException('Live-managed VM clipboard settings changed after admission.');
     $media=unmLiveMediaXml($xp);$knob=unmLiveFirmwareSettingsXml($xp);$tuning=unmLiveCpuTuningXml($xp);
     if(isset($r['liveOptionsVersion'])){
         if($r['liveOptionsVersion']!==1||($r['media']??null)!==$media||($r['firmwareSetting']??null)!==$knob||($r['cpuTuningHash']??null)!==$tuning['hash']||!is_bool($r['mediaReady']??null))throw new RuntimeException('Live media, firmware or CPU placement changed after admission.');
     }elseif($media||$knob!==null||$tuning['pinned'])throw new RuntimeException('This older admission does not authorize media, firmware overrides or CPU pinning.');
     if(isset($r['disks'])){
-        $actual=unmLiveDisksXml($xp);$expected=array_map('unmLiveDiskIdentity',unmLiveDisks($r));
+        $expected=array_map('unmLiveDiskIdentity',unmLiveDisks($r));
+        if(isset($r['sourceDiskAliases'])){
+            if(($r['role']??'')!=='source'||!is_array($r['sourceDiskAliases'])||!$r['sourceDiskAliases'])throw new RuntimeException('Only exact source authority can record live disk aliases.');
+            $actual=unmLiveSourceDiskBindings($xp,$r['sourceDiskAliases'],$expected);
+        }else $actual=unmLiveDisksXml($xp);
         if($actual!==$expected)throw new RuntimeException('Live-managed VM disk bindings changed.');
     }else{
         // Released one-disk authorities did not record format/target fields.
@@ -95,6 +101,7 @@ function unmLiveNativeDecision(array $r,array $d,string $op,string $phase,?array
         return ['jobId'=>$r['jobId'],'bootId'=>$boot,'phase'=>'INCOMING','expiresAt'=>$now+30];
     }
     if($op==='prepare'){
+        if(isset($r['sourceDiskAliases'])&&$r['state']==='OWNER')throw new RuntimeException('Finish the reviewed source rollback before starting this user-share VM.');
         if($r['state']==='OWNER')return ['jobId'=>$r['jobId'],'bootId'=>$boot,'phase'=>'PREPARED','expiresAt'=>$now+30];
         if($r['state']!=='RECEIVING'||($a['phase']??'')!=='INCOMING'||($a['jobId']??'')!==$r['jobId']||($a['bootId']??'')!==$boot||(int)($a['expiresAt']??0)<=$now)throw new RuntimeException('This VM is fenced by an unresolved or retired live migration.');
         $a['phase']='PREPARED';return $a;

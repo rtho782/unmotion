@@ -743,7 +743,9 @@ function unmTransportValidateDomainXml(string $xml,string $uuid,?array $peer,?ar
     foreach($xp->query('/domain/devices/tpm/backend') as $tpm)if($tpm->getAttribute('type')!=='emulator')throw new RuntimeException('Only software TPM state is supported.');
     if($peer!==null&&$xp->query('/domain/devices/tpm')->length){$found=false;foreach(unmTransportReservations($peer) as $r)if(($r['vmUuid']??'')===$uuid)foreach((array)($r['hostStatePaths']??[]) as $path)if(unmTpmPathAllowed($path,$uuid))$found=true;if(!$found)throw new RuntimeException('Software TPM is not reserved by this VM transfer.');}
     foreach($xp->query('/domain/devices/serial|/domain/devices/console|/domain/devices/parallel') as $device)if(!in_array($device->getAttribute('type'),['pty','null'],true))throw new RuntimeException('File/network host character devices are unsupported.');
-    foreach($xp->query('/domain/devices/channel') as $channel)if(!in_array($channel->getAttribute('type'),['unix','spicevmc'],true))throw new RuntimeException('Unsupported host channel.');
+    require_once __DIR__.'/clipboard-channel.php';
+    if(unmClipboardChannelXml($xp)!==null&&$destinationCapabilities!==null&&($destinationCapabilities['clipboardChannelVersion']??null)!==1)throw new RuntimeException('Update the destination to support the internal qemu-vdagent clipboard channel.');
+    foreach($xp->query('/domain/devices/channel') as $channel)if(!in_array($channel->getAttribute('type'),['unix','spicevmc','qemu-vdagent'],true))throw new RuntimeException('Unsupported host channel.');
     if($peer!==null)unmTransportValidateDiskImages($xml);
 }
 

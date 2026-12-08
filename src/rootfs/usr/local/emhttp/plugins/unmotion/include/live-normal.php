@@ -90,6 +90,10 @@ function unmLiveNormalComplete(array $j,?array $peerProof=null): array {
     if(!in_array($state['state'],['running','idle','paused','shut off'],true))throw new RuntimeException('Normal completion cannot prove the owning VM.');unmLiveNoJob($uuid,$state);
     $xml=unmLiveCommand(['virsh','dumpxml',$uuid,'--inactive','--security-info']);$domain=unmNativeDomain($xml);unmLiveNativeBinding($domain,$r);
     if(!$state['qemuAbsent']){$q=unmNativeQemu($uuid,$domain['name']);$a=unmNativeJson('/run/unmotion/lifecycle/live-admissions/'.$uuid.'.json');if(($a['jobId']??'')!==$j['id']||($a['phase']??'')!=='RUNNING'||($a['bootId']??'')!==unmNativeBoot()||($a['qemu']??null)!==$q)throw new RuntimeException('Normal completion cannot adopt an unproven running QEMU.');}
+    if(isset($r['sourceDiskAliases'])){
+        if(($j['spec']['sourceAliases']??null)!==$r['sourceDiskAliases'])throw new RuntimeException('Source rollback alias proof is missing.');
+        unmLiveSourceAliasProof($j['spec'],$state['qemuAbsent']?null:$q);
+    }
     $peer=unmLivePeerForJob($j);unmLiveNormalRequirePeer($peer);$proof=$peerProof??unmLiveRpc($peer,'status',['jobId'=>$j['id']]);unmLiveNormalPeerProof($j,$proof);
     if(isset($j['sourceAutostart'])){if(!is_bool($j['sourceAutostart']))throw new RuntimeException('Invalid original autostart selection.');$args=['virsh','autostart',$uuid];if(!$j['sourceAutostart'])$args[]='--disable';unmLiveCommand($args);}
     $result=unmLiveNormalRelease($r,'live',$j['id'],$peer['hostId'],array_intersect_key($proof,array_flip(['jobId','vmUuid','hostId','authority','bootId','vm'])));

@@ -12,17 +12,20 @@ function unmLiveXmlBlockers(string $xml): array {
         'cpu'=>static fn()=>unmLiveCpu($xml),
         'firmware'=>static fn()=>unmLiveFirmwareXml($xp,$uuid),
         'tpm'=>static fn()=>unmLiveTpmXml($xp,$uuid),
-        'storage'=>static fn()=>unmLiveDisksXml($xp),
+        // Shape only; a user share still needs the exact live QEMU file proof
+        // in fresh source preflight, never an eligibility shortcut.
+        'storage'=>static fn()=>unmLiveDisksXml($xp,true),
         'devices'=>static function()use($xp){if($xp->query('/domain/devices/hostdev|/domain/devices/filesystem|/domain/devices/shmem|/domain/devices/redirdev|/domain/devices/memory|/domain/memoryBacking/hugepages|/domain/launchSecurity|/domain/cpu/numa')->length)throw new RuntimeException('Passthrough, shared memory, huge pages, memory hotplug or NUMA is present.');},
         'network'=>static function()use($xp){foreach($xp->query('/domain/devices/interface') as $nic)if($nic->getAttribute('type')!=='bridge'||$xp->query('./virtualport|./bandwidth|./vlan|./filterref|./script',$nic)->length)throw new RuntimeException('Use ordinary bridge NICs without host scripts, VLAN/filter or virtual-port settings.');},
         'host-pinning'=>static fn()=>unmLiveCpuTuningXml($xp),
         'display'=>static function()use($xp){if($xp->query('/domain/devices/graphics[@type!="vnc"]|/domain/devices/graphics/gl[@enable="yes"]|/domain/devices/video/model/acceleration[@accel3d="yes"]|/domain/devices/audio[@type!="none"]')->length)throw new RuntimeException('Use VNC/headless display without host GPU acceleration or host audio.');},
         'extensions'=>static fn()=>unmLiveFirmwareSettingsXml($xp),
+        'clipboard'=>static fn()=>unmLiveClipboardMachine($xp),
         'resources'=>static function()use($xp){if($xp->evaluate('string(/domain/memory/@unit)')!=='KiB'||$xp->query('/domain/vcpu[@current and @current != text()]')->length||(int)$xp->evaluate('string(/domain/vcpu)')<1||(int)$xp->evaluate('string(/domain/memory)')<32768)throw new RuntimeException('Unsupported memory/vCPU units or hotplug configuration.');},
     ];$out=[];
     foreach($checks as $code=>$check)try{$check();}catch(Throwable $e){$out[]=['code'=>$code,'message'=>$e->getMessage()];}
     // The authoritative inspector remains a backstop when all categories pass.
-    if(!$out)try{unmLiveInspectXml($xml);}catch(Throwable $e){$out[]=['code'=>'domain','message'=>$e->getMessage()];}
+    if(!$out)try{unmLiveInspectXml($xml,true);}catch(Throwable $e){$out[]=['code'=>'domain','message'=>$e->getMessage()];}
     return $out;
 }
 function unmLivePreviewPublic(array $pre): array {

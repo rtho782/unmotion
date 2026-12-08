@@ -73,6 +73,10 @@ Defer zvol/multiple-disk live migration, HTTPS transport and recovery arming aft
 
 ## Live migration follow-up
 
+### 0.5.4 — released
+
+Stable 0.5.4 permits the standard internal clipboard channel on native-migratable machine types, and allows only proven Unraid user-share disk aliases with the same running QEMU's direct-file identity. Destination disks stay on direct pools. See [scope and qualification](DEVELOPMENT-0.5.4.md). Read-only cloud-init media and pool-resident NVRAM remain separate proposals.
+
 ### 0.5.3 — released
 
 Stable 0.5.3 adds writeback full-copy eligibility, destination CPU placement, read-only ISO matching/copy/ejection, the validated numeric OVMF setting and configurable deadlines. Testing also corrected CPU/media identity validation and proven-ended replication interlocks. See [scope](DEVELOPMENT-0.5.3.md) and [DEV01/DEV02 qualification and limits](QUALIFICATION-0.5.3.md). Bridge mapping, live-job concurrency/queuing, broader software-version support and TPM checkpoint export remain separate work.

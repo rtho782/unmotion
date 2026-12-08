@@ -1,12 +1,12 @@
 # Live migration
 
-Author: Richard Skinner. Available in **[stable 0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3)** through Community Apps and both plugin feeds. Live controls retain beta labels in the interface; software TPM support remains experimental within its qualified scope.
+Author: Richard Skinner. Available in **[stable 0.5.4](https://github.com/rtho782/unmotion/releases/tag/0.5.4)** through Community Apps and both plugin feeds. Live controls retain beta labels in the interface; software TPM support remains experimental within its qualified scope.
 
 Live migration copies eligible guests' disk and RAM without a shutdown/reboot, with a handover pause. **Cold/Warm Move remain separate powered-off cutover workflows.** Use disposable guests first and keep verified backups.
 
 ## Trust and encryption
 
-Install matching **0.5.3** on both reciprocally paired hosts, then enable **Settings → unMotion → Native live migration trust** on both. Temporary system-libvirt/SSH forwarding access is administrator-equivalent, not a per-VM/path sandbox. Use it only with fully trusted peer administrators. Permanent pairing keys remain restricted; disposable live keys are source-address/expiry bound, revoked after use and their exact sessions terminated. See [trust and cipher details](NATIVE-TRUSTED-MIGRATION.md).
+Install matching **0.5.4** on both reciprocally paired hosts, then enable **Settings → unMotion → Native live migration trust** on both. Temporary system-libvirt/SSH forwarding access is administrator-equivalent, not a per-VM/path sandbox. Use it only with fully trusted peer administrators. Permanent pairing keys remain restricted; disposable live keys are source-address/expiry bound, revoked after use and their exact sessions terminated. See [trust and cipher details](NATIVE-TRUSTED-MIGRATION.md).
 
 Native OpenSSH/libvirt carries control, RAM and disk traffic without a custom Go payload forwarder or RPC inspector. Libvirt performs finish/resume; unMotion's durable ownership bookkeeping follows after resume rather than imposing an extra normal-path guest pause. Persistent non-owner start fences and authenticated reconciliation remain. This trust model is not protection against a malicious privileged peer.
 
@@ -20,10 +20,13 @@ Choose AES-128-GCM (default) or AES-256-GCM for outgoing paired-host SSH, includ
 - Ordinary bridge NICs with equivalent physical networks. Host VLAN/filter/script overrides are excluded; in-guest networking remains your responsibility.
 - No passthrough USB/PCI/GPU, filesystem shares, shared memory, huge pages, hotplug memory/NUMA, realtime/cache overrides, accelerated video/host audio, external backing chain or active recovery/replication-managed guest. If replication must end, use the reviewed End action; merely pausing it is insufficient.
 - Intel nesting requires host KVM nesting and fresh validation on both hosts. AMD SVM configuration is supported, but **AMD nested live migration is blocked**; use otherwise-supported Cold/Warm Move. unMotion does not change host KVM settings.
+- The standard internal `qemu-vdagent` clipboard channel can live-migrate on active **Q35/i440fx machine type 10.1 or newer**. An older machine requires a full stop/start after changing type, or use a supported Cold/Warm Move. Reconnect the VNC console on the destination.
 
 ## Storage, capacity and progress
 
-Use one to sixteen independent raw/qcow2 files or whole raw ZFS volumes, including mixed guests, with explicit disk cache `none`, `directsync` or `writeback`. Native full copy preserves writeback without `--unsafe` or flush suppression. File disks need supported direct-pool paths and remain sparse. Zvols remain independent zvols under the destination's configured parent, outside `domains`, with full reservations. No live format conversion, shared writable storage or snapshot-only transfer of a running disk is used. Native ZFS-encrypted volumes and unrelated block devices are excluded; guest BitLocker is a separate layer.
+Use one to sixteen independent raw/qcow2 files or whole raw ZFS volumes, including mixed guests, with explicit disk cache `none`, `directsync` or `writeback`. Native full copy preserves writeback without `--unsafe` or flush suppression. File disks remain sparse. Zvols remain independent zvols under the destination's configured parent, outside `domains`, with full reservations. No live format conversion, shared writable storage or snapshot-only transfer of a running disk is used. Native ZFS-encrypted volumes and unrelated block devices are excluded; guest BitLocker is a separate layer.
+
+A source `/mnt/user` disk is eligible only if the running QEMU already holds the same unique, verified backing file. Destination disk XML always uses direct pool paths; ambiguous backing and unresolved FUSE I/O remain excluded.
 
 Preflight budgets full virtual sizes, combines file/zvol requirements sharing a pool and includes allocation overhead, quota-aware availability and 20% headroom. Reservations are verified at creation. Other allocations and failed/blocked copies still consume capacity. Sparse usage is not a guarantee of wire bytes or future capacity. Destination dedup policy is preserved.
 
@@ -53,7 +56,7 @@ Verified obsolete successful-source disks/NVRAM/TPM are automatically removed af
 
 ## Workflow
 
-1. Finish/reconcile work, pause replication and follow [update precautions](PLUGIN-UPDATES.md) to install matching 0.5.3 on both hosts. Verify pairing/native-fence readiness and enable native trust on both.
+1. Finish/reconcile work, pause replication and follow [update precautions](PLUGIN-UPDATES.md) to install matching 0.5.4 on both hosts. Verify pairing/native-fence readiness and enable native trust on both.
 2. Apply a suitable shared CPU profile if required, then fully stop/start the VM so it is active. Review device, firmware, storage and bridge eligibility.
 3. Choose a destination and **Live migrate (beta)**. Review independent blockers and capacity. **Recheck** after corrections; submission remains disabled until fresh preflight succeeds, and Start rechecks both hosts.
 4. Follow the source job/log. Server-side jobs continue if browser login expires; reload/sign in again. The source runs during copying and native libvirt performs the handover pause/resume.
@@ -69,6 +72,6 @@ Finish/reconcile active work and cleanup before updating or uninstalling. A norm
 
 ## Transport and qualification
 
-0.5.3 passed both full lab suites and targeted writer/identity checks, Windows TPM/BitLocker and protected boot, media/deadline tests, Cold/Warm Move, replication lifecycle and a cached DEV02 reboot. See [0.5.3 results and evidence limits](QUALIFICATION-0.5.3.md). Earlier native host-loss and physical-host measurements are historical evidence, not new fault or performance claims for 0.5.3.
+0.5.4 passed both full lab suites and targeted live roundtrips with verified share aliases, direct-pool destinations, guest continuity and bidirectional clipboard after VNC reconnection. See [0.5.4 qualification](DEVELOPMENT-0.5.4.md). Earlier [0.5.3 qualification](QUALIFICATION-0.5.3.md) covers broader BitLocker, replication and reboot tests; these are not fresh 0.5.4 results.
 
 Windows Server 2025 Core with active TPM-only BitLocker is qualified; Windows 11/TPM+PIN, every PCR/Secure Boot profile, AMD nested workloads and every physical failure window are not. There is no automatic failover or unreachable-source takeover.

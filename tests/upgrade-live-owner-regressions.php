@@ -31,7 +31,7 @@ $files[$base.'/host_id']=$local;$files['/proc/sys/kernel/random/boot_id']=$boot;
 $target=[];foreach(unmProcessFencePaths() as $p){$files[$p]='target bytes '.$p;$target[$p]=hash('sha256',$files[$p]);}
 put($base.'/live-managed/'.$uuid.'.json',array_intersect_key($r,array_flip(['schemaVersion','vmUuid','jobId'])));put($base.'/live-authority/'.$uuid.'.json',$r);put($base.'/live-migration/jobs/'.$id.'/job.json',['state'=>'COMPLETE','id'=>$id,'vmUuid'=>$uuid]);
 $a=['jobId'=>$id,'bootId'=>$boot,'phase'=>'RUNNING','qemu'=>['pid'=>5500,'startTicks'=>'1234','exe'=>$q['executable'],'bootId'=>$boot,'uuid'=>$uuid]];put($run.'/live-admissions/'.$uuid.'.json',$a);
-$hash='';foreach(['live-native-fence.php','live-firmware.php','live-storage.php','live-zvol-native.php','live-tpm.php','xml-canonical.php'] as $p)$hash.=$target[$inc.$p];
+$hash='';foreach(['live-native-fence.php','live-firmware.php','live-storage.php','live-zvol-native.php','live-tpm.php','xml-canonical.php','clipboard-channel.php'] as $p)$hash.=$target[$inc.$p];
 $proof=['schemaVersion'=>1,'daemon'=>['pid'=>2200,'startTicks'=>'567','exe'=>$daemon['executable'],'bootId'=>$boot],'hookSha256'=>$target['/etc/libvirt/hooks/qemu.d/50-unmotion-recovery'],'helperSha256'=>$target[$inc.'native-fence.php'],'liveHelperSha256'=>hash('sha256',$hash)];put($run.'/native-hook-proof.json',$proof);
 $good=$files;$call=static fn()=>unmProcessAssertManagedGuestsStopped($base,false,$target);
 $call();check($files===$good,'Settled owner upgrades without rewriting any admission, authority or history.');

@@ -60,6 +60,7 @@ if command -v php >/dev/null; then
   php "$ROOT/tests/live-fence-regressions.php"
   php "$ROOT/tests/live-preflight-regressions.php"
   php "$ROOT/tests/live-options-regressions.php"
+  php "$ROOT/tests/live-clipboard-alias-regressions.php"
 php "$ROOT/tests/live-ejection-regressions.php"
   php "$ROOT/tests/live-media-regressions.php"
   php "$ROOT/tests/live-beta7-regressions.php"

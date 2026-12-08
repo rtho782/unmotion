@@ -4,7 +4,7 @@ Author: Richard Skinner.
 
 Design and bounded qualification for **0.5.2-beta4**, published on 2026-11-14. That development/qualification did not access production. Measurements and broader guest/fault tests below used its earlier C6 core build; C7 adds an early legacy-queue guard/version metadata, with separate verification and [host-loss/reboot qualification](NATIVE-HOST-LOSS-052-QUALIFICATION.md). These artifact identities and test boundaries remain historical.
 
-Current **stable 0.5.3** uses this native transport with [normal completion and automatic exact source cleanup](NORMAL-LIVE-COMPLETION-BETA6.md). Both live peers need matching 0.5.3 and explicit native trust. Normal completed VMs need no shutdown/manual hand-back; failed/unresolved data remains protected. See [current qualification and limits](QUALIFICATION-0.5.3.md), [upgrade requirements](PLUGIN-UPDATES.md) and [earlier physical-host measurements](RELEASE-0.5.2.md).
+Current **stable 0.5.4** uses this native transport with [normal completion and automatic exact source cleanup](NORMAL-LIVE-COMPLETION-BETA6.md). Both live peers need matching 0.5.4 and explicit native trust. Normal completed VMs need no shutdown/manual hand-back; failed/unresolved data remains protected. See [current qualification and limits](DEVELOPMENT-0.5.4.md), [upgrade requirements](PLUGIN-UPDATES.md) and [earlier physical-host measurements](RELEASE-0.5.2.md).
 
 ## SSH encryption
 

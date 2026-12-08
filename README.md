@@ -1,6 +1,6 @@
 # unMotion
 
-**Stable release: [0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3)**. Install through Community Apps or the [stable installer](https://raw.githubusercontent.com/rtho782/unmotion/plugin-stable/unmotion.plg). Both stable and [beta](https://raw.githubusercontent.com/rtho782/unmotion/plugin-beta/unmotion.plg) feeds offer 0.5.3, shown in Plugins as **2026.12.07.01-0.5.3**. Beta installations keep their opt-in channel for future prereleases. Update both peers before live migration.
+**Stable release: [0.5.4](https://github.com/rtho782/unmotion/releases/tag/0.5.4)**. Install through Community Apps or the [stable installer](https://raw.githubusercontent.com/rtho782/unmotion/plugin-stable/unmotion.plg). Both stable and [beta](https://raw.githubusercontent.com/rtho782/unmotion/plugin-beta/unmotion.plg) feeds offer 0.5.4, shown in Plugins as **2026.12.08.01-0.5.4**. Beta installations keep their opt-in channel for future prereleases. Update both peers before live migration.
 
 Clone a VM locally, move it between paired Unraid hosts, or maintain scheduled ZFS replicas with coordinated manual recovery. unMotion provides preflight checks, progress and guarded ownership in the Unraid web interface.
 
@@ -23,11 +23,13 @@ After confirmed live handover, the destination is a [normal VM without reboot or
 
 ## Live migration requirements and limits
 
-Both hosts need matching **0.5.3**, reciprocal pairing, native capability 1, live ABI capability 4, native-data capability 1, `liveOptionsVersion: 1` and a verified native start fence. Enable **Settings → unMotion → Native live migration trust** on both hosts. This temporarily grants administrator-equivalent system-libvirt/forwarding access to the trusted peer, not a per-VM sandbox. Permanent pairing keys remain restricted. The reviewed stack uses **libvirt 12.2.0**, matching QEMU and the same versioned Q35/i440fx machine; unsupported stacks fail preflight.
+Both hosts need matching **0.5.4**, reciprocal pairing, native capability 1, live ABI capability 4, native-data capability 1, `liveOptionsVersion: 1` and a verified native start fence. Enable **Settings → unMotion → Native live migration trust** on both hosts. This temporarily grants administrator-equivalent system-libvirt/forwarding access to the trusted peer, not a per-VM sandbox. Permanent pairing keys remain restricted. The reviewed stack uses **libvirt 12.2.0**, matching QEMU and the same versioned Q35/i440fx machine; unsupported stacks fail preflight.
 
 Use an active compatible custom CPU on same-vendor hosts. Fresh validation of the complete active CPU and nested features can allow migration to an older physical generation; a newer host alone is not compatibility proof either. Settings can suggest/apply a shared mode, but cached matches are not migration authority. CPU changes require a full stop/start. Older masks may reduce performance or hide instructions. Cold/Warm Move do not require a shared mode and remain useful for otherwise-compatible Intel/AMD hosts.
 
-Live storage must use supported direct-pool raw/qcow2 files or whole raw zvols. Explicit `none`, `directsync` and `writeback` caches are supported for native full copy without `--unsafe`. Review destination CPU placement (unpin or choose a CPU set), and match, map or copy verified read-only ISOs, or explicitly eject them from the source. ISO copying requires a direct-pool ISO directory. The [numeric OVMF setting](docs/OVMF-FIRMWARE.md) is supported; arbitrary QEMU overrides are not.
+Live storage supports raw/qcow2 files or whole raw zvols. Explicit `none`, `directsync` and `writeback` caches are supported for native full copy without `--unsafe`. Review destination CPU placement (unpin or choose a CPU set), and match, map or copy verified read-only ISOs, or explicitly eject them from the source. ISO copying requires a direct-pool ISO directory. The [numeric OVMF setting](docs/OVMF-FIRMWARE.md) is supported; arbitrary QEMU overrides are not.
+
+A source `/mnt/user` disk is eligible only if the running QEMU already holds the same unique, verified backing file. Destination disk XML always uses direct pool paths; ambiguous backing and unresolved FUSE I/O remain excluded. The standard internal `qemu-vdagent` clipboard channel can live-migrate on active **Q35/i440fx machine type 10.1 or newer**. An older machine requires a full stop/start after changing type, or use a supported Cold/Warm Move. Reconnect the VNC console on the destination.
 
 Passthrough, native ZFS-encrypted zvols, backing chains, unrelated block devices, huge pages, advanced CPU tuning and active recovery/replication-managed guests remain excluded. Equivalent networks are your responsibility. AMD nested live migration remains blocked; Intel nesting requires fresh validation on both hosts.
 
@@ -35,7 +37,7 @@ Only one live job may run per host. Choose a **5-minute to 24-hour** migration d
 
 Disk/RAM traffic uses native OpenSSH/libvirt, with no Go payload forwarder, RPC inspector or extra application-controlled pause. Select AES-128-GCM (default) or AES-256-GCM for outgoing paired-host connections, including Cold/Warm Move and replication. Disposable live-job keys are source-address/expiry bound and revoked with exact session cleanup. Native libvirt performs handover/resume; authenticated ownership bookkeeping follows after resume. This is administrative peer trust, not a per-path security boundary. See [the trust model](docs/NATIVE-TRUSTED-MIGRATION.md).
 
-Live controls retain **beta** labels in the interface; software-TPM support remains experimental within the documented scope. Windows Server 2025 Core with active TPM-only BitLocker passed live and protected cold-boot tests. Windows 11/TPM+PIN, AMD nested workloads and every hardware/guest failure combination are not qualified. See [live instructions](docs/LIVE-MIGRATION-BETA.md), [0.5.3 qualification and limits](docs/QUALIFICATION-0.5.3.md) and [earlier measured performance](docs/RELEASE-0.5.2.md).
+Live controls retain **beta** labels in the interface; software-TPM support remains experimental within the documented scope. Windows Server 2025 Core with active TPM-only BitLocker passed live and protected cold-boot tests. Windows 11/TPM+PIN, AMD nested workloads and every hardware/guest failure combination are not qualified. See [live instructions](docs/LIVE-MIGRATION-BETA.md), [0.5.4 qualification and limits](docs/DEVELOPMENT-0.5.4.md) and [earlier measured performance](docs/RELEASE-0.5.2.md).
 
 Use **Reconcile** after interrupted work; never manually start a retired source or delete authority records. **Clean up retained copy** reviews proven inactive data on the non-owner. New successful moves clean up automatically, but older unproven file/state identities are not adopted or deleted by filename. A blocked cleanup does not stop the normal destination. Recovery still follows its separate eligibility and ownership rules.
 
@@ -48,9 +50,9 @@ Requires **Unraid 7.3.2 or later**, VM Manager, SSH, sufficient capacity/RAM and
 3. Pair by discovery or address. Review the peer's Ed25519 fingerprint and choose **Accept and pair**. Manual verification is optional. Pair only trusted hosts: restricted root keys still authorize privileged VM/storage operations.
 4. Test the pairing, review a disposable VM's preflight and verify its destination boot, data and networking.
 
-Both feeds offer **0.5.3**, shown in Plugins as **2026.12.07.01-0.5.3**. A fixed installer date/sequence identifies each release; application and GitHub versions remain semantic. Beta installations retain their channel rather than silently switching to stable.
+Both feeds offer **0.5.4**, shown in Plugins as **2026.12.08.01-0.5.4**. A fixed installer date/sequence identifies each release; application and GitHub versions remain semantic. Beta installations retain their channel rather than silently switching to stable.
 
-Use **Plugins → Check for Updates → Update**, then refresh unMotion. Before updating, pause replication and finish/reconcile jobs and cleanup. Normal completed owners need no shutdown solely for an update. Still-managed older owners need exact compatible fencing and their original admission; 0.5.3 adds no transition for older running managed owners with different fence bytes. Active recovery-managed guests still require shutdown. Read the specific Plugins-console reason rather than deleting ownership records; see [upgrade guidance](docs/PLUGIN-UPDATES.md#running-migrated-vms-during-an-update). Update both hosts to 0.5.3 before live migration. Pairings, settings and state are preserved. Confirm pairing/native-hook readiness afterward. unMotion never restarts VM Manager automatically.
+Use **Plugins → Check for Updates → Update**, then refresh unMotion. Before updating, pause replication and finish/reconcile jobs and cleanup. Normal completed owners need no shutdown solely for an update. Still-managed older owners need exact compatible fencing and their original admission; 0.5.4 adds no transition for older running managed owners with different fence bytes. Active recovery-managed guests still require shutdown. Read the specific Plugins-console reason rather than deleting ownership records; see [upgrade guidance](docs/PLUGIN-UPDATES.md#running-migrated-vms-during-an-update). Update both hosts to 0.5.4 before live migration. Pairings, settings and state are preserved. Confirm pairing/native-hook readiness afterward. unMotion never restarts VM Manager automatically.
 
 Wire protocol 7 remains unchanged since 0.4.2. Otherwise-supported ordinary protocol-7 transfers retain their capability gates. New pairing needs 0.4.7 or later on both hosts. For 0.4.1 or earlier, finish/remove prepared partial work on compatible old peers before a coordinated upgrade; see [protocol upgrade guidance](docs/SECURITY-042.md).
 
@@ -82,8 +84,8 @@ Use **Report a problem** on a job to review/edit anonymised diagnostics, downloa
 The package root is src/rootfs. Build/verify on Linux with PHP CLI, Bash, Node.js, Go 1.24+, tar/xz and checksum tools. A private Go executable can be selected with UNM_GO; users do not need a compiler. The packaged connector targets Linux/amd64, has no external modules and includes the Go runtime's BSD licence alongside unMotion's GPL licence.
 
 ```bash
-./scripts/verify.sh 0.5.3
-./scripts/build.sh 0.5.3
+./scripts/verify.sh 0.5.4
+./scripts/build.sh 0.5.4
 ```
 
 See [development/release guidance](docs/DEVELOPMENT.md) and [native source/build details](native/live-stream/README.md). Publish the exact qualified artifacts, not an untested rebuild. External code contributions are not currently accepted; bug reports remain welcome.

@@ -14,6 +14,7 @@ function unmLiveTransferSeconds(array $job): int {
 require_once __DIR__.'/live-native-stream.php';
 require_once __DIR__.'/live-trusted-native.php';
 require_once __DIR__.'/live-options.php';
+require_once __DIR__.'/live-source-alias.php';
 function unmLiveId(string $id): string {if(!preg_match('/\Alive-[a-f0-9]{24}\z/D',$id))throw new InvalidArgumentException('Invalid live migration identity.');return $id;}
 function unmLiveRoot(): string {return UNM_BOOT_DIR.'/live-migration';}
 function unmLiveRuntime(string $id): string {return '/run/unmotion/live/'.unmLiveId($id);}

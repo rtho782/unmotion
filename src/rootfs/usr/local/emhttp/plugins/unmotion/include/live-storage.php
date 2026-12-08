@@ -4,15 +4,21 @@
 declare(strict_types=1);
 
 /** Pure storage-contract validation, safe for the synchronous native hook. */
-function unmLiveDiskIdentity(array $disk): array {
+function unmLiveDiskIdentity(array $disk,bool $allowUserShare=false): array {
     $path=$disk['path']??null;$target=$disk['target']??null;$format=$disk['format']??null;
     $zvol=($disk['type']??'file')==='zvol';
     if(!is_string($path)||strlen($path)>2048||preg_match('~[\x00-\x1f\x7f]|(?:\A|/)\.{1,2}(?:/|\z)|//~D',$path)||!is_string($target)||!preg_match('/\A(?:vd|sd|hd)[a-z]\z/D',$target)||!in_array($format,['raw','qcow2'],true)||!in_array($disk['type']??'file',['file','zvol'],true))throw new RuntimeException('Invalid live disk identity.');
     if($zvol){if($format!=='raw'||!preg_match('~\A/dev/zvol/[A-Za-z][A-Za-z0-9_.:-]*/[^@#]+\z~D',$path)||str_ends_with($path,'/'))throw new RuntimeException('Live block disks must be whole raw ZFS volumes.');}
-    elseif(!str_starts_with($path,'/mnt/')||preg_match('~\A/mnt/user0?(?:/|\z)~D',$path))throw new RuntimeException('Live file disks require direct pool paths.');
+    elseif(!str_starts_with($path,'/mnt/')||preg_match('~\A/mnt/user0?(?:/|\z)~D',$path)&&!($allowUserShare&&unmLiveIsSourceAlias($path)))throw new RuntimeException('Live file disks require direct pool paths or a verified /mnt/user source.');
     return ['path'=>$path,'target'=>$target,'format'=>$format]+($zvol?['type'=>'zvol']:[]);
 }
-function unmLiveDisksXml(DOMXPath $xp): array {
+function unmLiveIsSourceAlias(string $path): bool {
+    return preg_match('~\A/mnt/user/[^/]+/(?:[^/]+/)*[^/]+\z~D',$path)===1;
+}
+function unmLiveAliasMatchesDirect(string $alias,string $physical): bool {
+    return unmLiveIsSourceAlias($alias)&&str_starts_with($physical,'/mnt/')&&!preg_match('~\A/mnt/(?:user0?|remotes|disks|addons)(?:/|\z)~D',$physical)&&str_ends_with($physical,substr($alias,9))&&substr_count($physical,'/')===substr_count($alias,'/');
+}
+function unmLiveDisksXml(DOMXPath $xp,bool $allowUserShare=false): array {
     unmLiveMediaXml($xp);
     $out=[];$targets=[];$paths=[];
     foreach($xp->query('/domain/devices/disk') as $disk){
@@ -27,13 +33,27 @@ function unmLiveDisksXml(DOMXPath $xp): array {
         $block=$disk->getAttribute('type')==='block';$attr=$block?'dev':'file';
         if(!in_array($disk->getAttribute('type'),['file','block'],true)||$disk->getAttribute('device')!=='disk'||$xp->query('./source',$disk)->length!==1||$xp->query('./source/@'.$attr,$disk)->length!==1||$xp->query('./backingStore/*|./readonly|./shareable|./mirror|./source/*',$disk)->length)throw new RuntimeException('Live migration excludes shared and dependent disks.');
         foreach($xp->query('./source/@*',$disk) as $a)if(!in_array($a->name,[$attr,'index','startupPolicy'],true)||$a->name==='index'&&!preg_match('/\A[0-9]+\z/D',$a->value)||$a->name==='startupPolicy'&&!in_array($a->value,['mandatory','requisite','optional'],true))throw new RuntimeException('Unsupported live disk source attributes.');
-        $value=unmLiveDiskIdentity(['path'=>$xp->evaluate('string(source/@'.$attr.')',$disk),'target'=>$target,'format'=>$xp->evaluate('string(driver/@type)',$disk),'type'=>$block?'zvol':'file']);
+        $value=unmLiveDiskIdentity(['path'=>$xp->evaluate('string(source/@'.$attr.')',$disk),'target'=>$target,'format'=>$xp->evaluate('string(driver/@type)',$disk),'type'=>$block?'zvol':'file'],$allowUserShare);
         if(isset($paths[$value['path']]))throw new RuntimeException('Multiple writable disks reference the same image.');$paths[$value['path']]=true;
         if(!in_array($xp->evaluate('string(driver/@cache)',$disk),['none','directsync','writeback'],true))throw new RuntimeException('Live full-copy migration supports explicit disk cache="none", "directsync" or "writeback"; unsafe/default cache modes remain excluded.');
         $out[]=$value;
     }
     if(count($out)<1||count($out)>16)throw new RuntimeException('Live migration supports one to sixteen independent file/zvol disks.');
     return $out;
+}
+/** Pure source-only XML binding. Receiver/job storage always uses direct paths. */
+function unmLiveSourceDiskBindings(DOMXPath $xp,array $aliases,array $expected): array {
+    $actual=unmLiveDisksXml($xp,true);$byTarget=array_column($expected,null,'target');
+    foreach($aliases as $target=>$alias){
+        $d=$byTarget[$target]??null;
+        if(!is_string($alias)||!$d||isset($d['type'])||!unmLiveAliasMatchesDirect($alias,$d['path']))throw new RuntimeException('Invalid admitted source disk alias.');
+        unmLiveDiskIdentity(['path'=>$alias,'target'=>$target,'format'=>$d['format']],true);
+    }
+    foreach($actual as &$d)if(unmLiveIsSourceAlias($d['path'])){
+        if(($aliases[$d['target']]??null)!==$d['path'])throw new RuntimeException('Live source disk alias changed or was not admitted.');
+        $d['path']=$byTarget[$d['target']]['path'];
+    }unset($d);
+    return $actual;
 }
 /** Pure XML identities: file inspection and transfer are asynchronous, never in a hook. */
 function unmLiveMediaXml(DOMXPath $xp): array {

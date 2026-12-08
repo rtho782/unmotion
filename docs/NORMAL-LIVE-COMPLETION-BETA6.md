@@ -1,6 +1,6 @@
 # Normal VM completion after a live move
 
-Author: Richard Skinner. Available in **[stable 0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3)** through Community Apps and both feeds. The beta6 artifact/test records below are historical. See [0.5.3 qualification](QUALIFICATION-0.5.3.md) and [earlier physical-host measurements](RELEASE-0.5.2.md).
+Author: Richard Skinner. Available in **[stable 0.5.4](https://github.com/rtho782/unmotion/releases/tag/0.5.4)** through Community Apps and both feeds. The beta6 artifact/test records below are historical. See [0.5.4 qualification](DEVELOPMENT-0.5.4.md) and [earlier physical-host measurements](RELEASE-0.5.2.md).
 
 ## User workflow
 

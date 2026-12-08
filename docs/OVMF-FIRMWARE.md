@@ -1,6 +1,6 @@
 # OVMF PCI address-space setting
 
-Available for ordinary migrations/replication in **0.4.9 and later**, and for live migration on **matching 0.5.3 peers**. Author: Richard Skinner.
+Available for ordinary migrations/replication in **0.4.9 and later**, and for live migration on **matching peers running 0.5.3 or later**. Author: Richard Skinner.
 
 Restricted VM transport permits one specific QEMU firmware setting:
 

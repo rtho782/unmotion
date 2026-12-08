@@ -60,6 +60,8 @@ cat <<EOF
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="$PLUGIN_URL" launch="&launch;" min="7.3.2" icon="exchange" support="https://github.com/rtho782/unmotion/issues">
 <CHANGES>
 ### unMotion $VERSION
+- Preserve the standard internal qemu-vdagent clipboard channel, without importing external host endpoints.
+- Accept verified /mnt/user source disks already open directly by the running QEMU. Destination disks still use direct pool paths; ambiguous aliases are rejected and cleanup never deletes by the share path.
 - Native full-copy live migration permits explicit writeback caching without adding --unsafe or disabling guest flushes.
 - Review destination CPU placement: remove source pins or choose a destination CPU set. Ordinary CPU shares/quotas remain; NUMA, realtime scheduling and host cache/address overrides remain excluded.
 - Keep a verified matching/mapped read-only ISO, copy it to a new destination library directory, or explicitly eject it from the active and persistent source. Copy requires direct-pool ISO storage and combined capacity checks. Incoming media is SHA-256 verified and sealed before native starts.
@@ -91,7 +93,7 @@ cat "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/include/process-identity
 sed '1,2d' "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/include/process-upgrade.php"
 # Pin the target's complete hook graph, not hashes chosen by installed code.
 printf '\nfunction unmProcessTargetFenceFiles(): array { return [\n'
-for file in etc/libvirt/hooks/qemu.d/50-unmotion-recovery usr/local/emhttp/plugins/unmotion/include/{native-fence,live-native-fence,live-firmware,live-storage,live-zvol-native,live-tpm,xml-canonical}.php; do
+for file in etc/libvirt/hooks/qemu.d/50-unmotion-recovery usr/local/emhttp/plugins/unmotion/include/{native-fence,live-native-fence,live-firmware,live-storage,live-zvol-native,live-tpm,xml-canonical,clipboard-channel}.php; do
   printf "'/%s'=>'%s',\n" "$file" "$(sha256sum "$STAGE/$file" | awk '{print $1}')"
 done
 printf ']; }\n'
@@ -99,7 +101,7 @@ printf '\nfunction unmProcessTargetFenceTransitions(): array { return '
 # Historical reviewed transitions do not authorize a different target graph.
 # Publish only entries whose entire target is byte-exact to this package;
 # changed fencing code has no compatible running-owner exception by default.
-php -r '$v=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);if(!is_array($v))exit(1);$paths=["/etc/libvirt/hooks/qemu.d/50-unmotion-recovery"];foreach(["native-fence","live-native-fence","live-firmware","live-storage","live-zvol-native","live-tpm","xml-canonical"] as $name)$paths[]="/usr/local/emhttp/plugins/unmotion/include/$name.php";$target=[];foreach($paths as $path){$hash=hash_file("sha256",$argv[2].$path);if($hash===false)exit(1);$target[$path]=$hash;}$current=[];foreach($v as $entry){if(!is_array($entry)||!isset($entry["from"],$entry["to"]))exit(1);if($entry["to"]===$target)$current[]=$entry;}var_export($current);' "$ROOT/compatibility/native-fence-transitions.json" "$STAGE"
+php -r '$v=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);if(!is_array($v))exit(1);$paths=["/etc/libvirt/hooks/qemu.d/50-unmotion-recovery"];foreach(["native-fence","live-native-fence","live-firmware","live-storage","live-zvol-native","live-tpm","xml-canonical","clipboard-channel"] as $name)$paths[]="/usr/local/emhttp/plugins/unmotion/include/$name.php";$target=[];foreach($paths as $path){$hash=hash_file("sha256",$argv[2].$path);if($hash===false)exit(1);$target[$path]=$hash;}$current=[];foreach($v as $entry){if(!is_array($entry)||!isset($entry["from"],$entry["to"]))exit(1);if($entry["to"]===$target)$current[]=$entry;}var_export($current);' "$ROOT/compatibility/native-fence-transitions.json" "$STAGE"
 printf '; }\n'
 cat <<'EOF'
 try { unmProcessPreinstall(); } catch (Throwable $error) { echo 'unMotion update blocked: '.$error->getMessage()."\n"; exit(1); }

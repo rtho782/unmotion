@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4 — Stable
+
+- Preserve the standard internal `qemu-vdagent` clipboard channel without allowing external channel endpoints. QEMU requires active Q35/i440fx machine type 10.1 or newer for live migration with this channel. Compatible peers can carry it with Cold/Warm Move at older machine types.
+- Accept an Unraid `/mnt/user` disk as a live source only when it resolves to a unique, unredirected local file already open for writing by that VM's exact running QEMU. Deploy both active and saved destination definitions with direct pool paths. Keep the source unchanged, bind the physical copy for cleanup, and refuse missing, ambiguous or changed proof.
+- Wire protocol and existing live ABI remain unchanged. Live moves still require exact matching application versions. See [scope and qualification](docs/DEVELOPMENT-0.5.4.md).
+
 ## 0.5.3 — Stable
 
 - Allow explicit writeback caching for native full-copy live moves, retaining libvirt checks and guest flush semantics; no `--unsafe`.
