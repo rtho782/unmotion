@@ -13,13 +13,14 @@ function unmLiveDiskIdentity(array $disk): array {
     return ['path'=>$path,'target'=>$target,'format'=>$format]+($zvol?['type'=>'zvol']:[]);
 }
 function unmLiveDisksXml(DOMXPath $xp): array {
+    unmLiveMediaXml($xp);
     $out=[];$targets=[];$paths=[];
     foreach($xp->query('/domain/devices/disk') as $disk){
         $target=$xp->evaluate('string(target/@dev)',$disk);
         if($xp->query('./target',$disk)->length!==1||!preg_match('/\A(?:vd|sd|hd)[a-z]\z/D',$target)||isset($targets[$target]))throw new RuntimeException('Disk target identities are missing, duplicated or unsupported.');
         $targets[$target]=true;
         if($disk->getAttribute('device')==='cdrom'){
-            if($disk->getAttribute('type')!=='file'||$xp->query('./source',$disk)->length>1||$xp->query('./source/@file[string(.)!=""]|./source/*|./backingStore/*|./mirror|./shareable',$disk)->length||$xp->query('./readonly',$disk)->length!==1)throw new RuntimeException('Detach attached ISO/CD-ROM media before live migration; empty read-only file CD-ROM drives are supported.');
+            if($disk->getAttribute('type')!=='file'||$xp->query('./source',$disk)->length>1||$xp->query('./source/*|./backingStore/*|./mirror|./shareable',$disk)->length||$xp->query('./readonly',$disk)->length!==1)throw new RuntimeException('Live CD-ROMs must be independent read-only file media.');
             foreach($xp->query('./source/@*',$disk) as $a){if(!in_array($a->name,['file','index','startupPolicy'],true)||$a->name==='index'&&!preg_match('/\A[0-9]+\z/D',$a->value)||$a->name==='startupPolicy'&&!in_array($a->value,['mandatory','requisite','optional'],true))throw new RuntimeException('Unsupported empty CD-ROM source option.');}
             continue;
         }
@@ -28,11 +29,25 @@ function unmLiveDisksXml(DOMXPath $xp): array {
         foreach($xp->query('./source/@*',$disk) as $a)if(!in_array($a->name,[$attr,'index','startupPolicy'],true)||$a->name==='index'&&!preg_match('/\A[0-9]+\z/D',$a->value)||$a->name==='startupPolicy'&&!in_array($a->value,['mandatory','requisite','optional'],true))throw new RuntimeException('Unsupported live disk source attributes.');
         $value=unmLiveDiskIdentity(['path'=>$xp->evaluate('string(source/@'.$attr.')',$disk),'target'=>$target,'format'=>$xp->evaluate('string(driver/@type)',$disk),'type'=>$block?'zvol':'file']);
         if(isset($paths[$value['path']]))throw new RuntimeException('Multiple writable disks reference the same image.');$paths[$value['path']]=true;
-        if(!in_array($xp->evaluate('string(driver/@cache)',$disk),['none','directsync'],true))throw new RuntimeException('Use disk cache="none" or "directsync" and fully stop/start before live migration.');
+        if(!in_array($xp->evaluate('string(driver/@cache)',$disk),['none','directsync','writeback'],true))throw new RuntimeException('Live full-copy migration supports explicit disk cache="none", "directsync" or "writeback"; unsafe/default cache modes remain excluded.');
         $out[]=$value;
     }
     if(count($out)<1||count($out)>16)throw new RuntimeException('Live migration supports one to sixteen independent file/zvol disks.');
     return $out;
+}
+/** Pure XML identities: file inspection and transfer are asynchronous, never in a hook. */
+function unmLiveMediaXml(DOMXPath $xp): array {
+    $out=[];
+    foreach($xp->query('/domain/devices/disk[@device="cdrom"]') as $disk){
+        if($disk->getAttribute('type')!=='file'||$xp->query('./readonly',$disk)->length!==1||$xp->query('./source',$disk)->length>1||$xp->query('./source/*|./backingStore[* or @*]|./mirror|./shareable|./auth|./encryption',$disk)->length)throw new RuntimeException('Live CD-ROMs require independent read-only ISO files.');
+        $target=$xp->evaluate('string(target/@dev)',$disk);if(!preg_match('/\A(?:vd|sd|hd)[a-z]\z/D',$target))throw new RuntimeException('Invalid CD-ROM target.');
+        $path=$xp->evaluate('string(source/@file)',$disk);if($path==='')continue;
+        if(strlen($path)>2048||!str_starts_with($path,'/mnt/')||preg_match('~[\x00-\x1f\x7f]|(?:\A|/)\.{1,2}(?:/|\z)|//~D',$path)||!preg_match('/\.iso\z/iD',$path))throw new RuntimeException('Live media must be an absolute /mnt/ ISO path.');
+        $driver=$xp->evaluate('string(driver/@type)',$disk);if(!in_array($driver,['','raw'],true))throw new RuntimeException('Live ISO media requires raw format.');
+        foreach($xp->query('./source/@*',$disk) as $a)if(!in_array($a->name,['file','index','startupPolicy'],true))throw new RuntimeException('Unsupported ISO source option.');
+        $out[]=['target'=>$target,'path'=>$path];
+    }
+    if(count($out)>16)throw new RuntimeException('At most sixteen ISO drives are supported.');return $out;
 }
 /** Keep existing one-disk job records readable without changing their authority. */
 function unmLiveDisks(array $spec): array {

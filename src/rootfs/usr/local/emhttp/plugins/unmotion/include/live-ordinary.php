@@ -32,7 +32,8 @@ function unmLiveHandbackReview(string $id): array {
     $vm=unmLiveVmState($j['vmUuid']);if($vm['state']!=='shut off'||!$vm['qemuAbsent'])throw new RuntimeException('Fully power off the owner before returning to ordinary workflows.');
     $xml=unmLiveCommand(['virsh','dumpxml',$j['vmUuid'],'--inactive','--security-info']);unmLiveNativeBinding(unmNativeDomain($xml),$r);
     if(unmActiveVmJob($j['vmUuid'],unmJobs())!==null||unmNativeRecordForVm(UNM_BOOT_DIR,$j['vmUuid'])!==null)throw new RuntimeException('Another migration or recovery owns this VM.');
-    foreach(['seeds/*/seed.json','replications/*/policy.json'] as $pattern)foreach(glob(UNM_BOOT_DIR.'/'.$pattern)?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid'])throw new RuntimeException('Remove prepared moves/replication policies before hand-back.');
+    foreach(glob(UNM_BOOT_DIR.'/seeds/*/seed.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid'])throw new RuntimeException('Remove prepared moves before hand-back.');
+    foreach(glob(UNM_BOOT_DIR.'/replications/*/policy.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid']){$policy=unmReplicationPolicy(basename(dirname($path)));unmLiveReplicationPolicyGuard($policy,unmCleanupRead(unmRetirementPath($policy['id'])));}
     $remote=unmLiveRpc($peer,'status',['jobId'=>$id]);
     if(!in_array($remote['authority']??'',['RETIRED','ABORTED'],true)||empty($remote['vm']['qemuAbsent'])||!in_array($remote['vm']['state']??'',['undefined','shut off'],true))throw new RuntimeException('The peer must prove its copy absent/stopped and durably retired/aborted.');
     $review=hash('sha256',json_encode([$r,unmLiveXmlHash($xml),$remote],JSON_THROW_ON_ERROR));

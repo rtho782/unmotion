@@ -5,6 +5,9 @@ $job=['id'=>'live-'.str_repeat('a',24),'vmUuid'=>'aaaaaaaa-1111-4111-8111-000000
 function unmLiveJob(string $id):array{global $job;if($id!==$job['id'])throw new RuntimeException('Foreign sampler');return $job;}
 function unmNativeBoot():string{return 'boot-a';}
 function unmLiveAlive(array $j):bool{global $alive;return $alive;}
+// The sampler unit stubs job services; deadline validation is covered by
+// live-options-regressions, while this records which job the sampler uses.
+function unmLiveTransferSeconds(array $j):int{global $deadlineJob;$deadlineJob=$j;return $j['transferSeconds']??UNM_LIVE_TRANSFER_SECONDS;}
 function unmLiveJobPath(string $id):string{return '/private/jobs/'.$id.'/job.json';}
 function unmProcessRecordedWorker(string $path,string $script,array $args=[]):?array{global $parentPresent;return $parentPresent?['pid'=>123,'bootId'=>'boot-a','startTicks'=>'100']:null;}
 function unmProcessIdentityMatches(array $record):bool{global $parentAlive;return $parentAlive;}
@@ -13,6 +16,7 @@ function unmNativeWrite(string $path,array $value):void{global $writes;$writes[$
 require __DIR__.'/../src/rootfs/usr/local/emhttp/plugins/unmotion/include/live-progress.php';
 $checks=0;function progressCheck(bool $v,string $message):void{global $checks;if(!$v)throw new RuntimeException($message);$checks++;}
 unmLiveProgressRun($job['id']);progressCheck($queries===1&&isset($writes[$job['runtime'].'/progress.json']),'Display sampler writes one isolated progress record and stops after authority withdrawal');
+progressCheck($deadlineJob===$job,'Sampler uses the admitted job deadline, not a separate fixed timeout');
 progressCheck(count($writes)===1&&$writes[$job['runtime'].'/progress.json']['phase']==='DISK_COPY','Sampler never writes authority, permits or VM definitions');
 $saved=$writes;$alive=true;$fail=true;unmLiveProgressRun($job['id']);progressCheck($queries===2&&$writes===$saved,'Display query failure retains the prior sample without changing ownership');
 $alive=true;$parentAlive=false;unmLiveProgressRun($job['id']);progressCheck($queries===2&&$writes===$saved,'An orphaned or reused worker lifetime cannot keep a sampler active');$parentAlive=true;$parentPresent=false;$denied=false;try{unmLiveProgressRun($job['id']);}catch(RuntimeException){$denied=true;}progressCheck($denied,'Missing exact worker identity rejects sampler start');$parentPresent=true;

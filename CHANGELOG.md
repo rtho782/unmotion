@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.3 — Stable
+
+- Allow explicit writeback caching for native full-copy live moves, retaining libvirt checks and guest flush semantics; no `--unsafe`.
+- Add reviewed destination CPU unpinning or a chosen CPU set, preserving ordinary shares/quotas. NUMA/realtime/host cache overrides remain outside scope.
+- Add SHA-256-verified matching/mapped ISOs, job-specific copies, or explicit active/persistent source ejection. Copy uploads are path-bound, serialized with incoming admission, sealed before native starts, and included in destination capacity budgets. Copied library media is retained separately from obsolete writable-disk cleanup.
+- Reuse the numeric OVMF PCI MMIO validator for live migration; arbitrary QEMU overrides remain blocked.
+- Add 5..1440-minute Settings/per-job deadlines, with recorded bounded credential and observer windows. Wire protocol 7/live ABI4 are unchanged; matching 0.5.3 plus liveOptionsVersion 1 is required.
+- Correct CPU-tuning hashes across libvirt XML whitespace, running-QEMU media identity validation and strict ended-replication admission/cleanup interlocks. Show live-option errors inside the dialog; normalize package permissions and target-specific fence-transition metadata.
+- Targeted qualification passed on Unraid 7.3.4/7.4.0, including file/zvol writeback, CPU placement, ISO choices, deadline expiry/extended lifetime, Windows TPM/BitLocker, ordinary migrations, replication lifecycle and cached reboot. Both feeds use the qualified package, installer ID `2026.12.07.01`. See [results and evidence limits](docs/QUALIFICATION-0.5.3.md).
+
 ## 0.5.2 — 2026-11-14
 
 - Promote the qualified 0.5.2-beta6 functionality to stable. Application logic, native transport, fencing and cleanup contracts are unchanged; only release-version metadata changes in the package. No new host/upgrade regression campaign is claimed for this promotion.

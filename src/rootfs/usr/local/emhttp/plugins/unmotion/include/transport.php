@@ -168,7 +168,10 @@ function unmTransportReservations(array $peer): array {
 
 function unmTransportOwned(array $peer,string $path,string $kind='file'): array {
     if($kind==='dataset')unmTransportDataset($path);else unmTransportPath($path);
-    foreach(unmTransportReservations($peer) as $r){
+    $reservations=unmTransportReservations($peer);
+    // Media upload authority is file-only, never general VM/dataset ownership.
+    if($kind==='file'&&function_exists('unmLiveMediaReservations'))$reservations=array_merge($reservations,unmLiveMediaReservations($peer));
+    foreach($reservations as $r){
         foreach((array)($r['storage']??[]) as $s){
             if(($s['destination']??'')===$path&&($kind==='dataset')===in_array($s['kind']??'',['dataset','zvol'],true)){if(!empty($r['cleanupToken'])||!empty($r['retirementBlocked']))throw new RuntimeException('Retired/cleaning storage cannot accept ordinary transport operations.');return unmTransportActiveReservation($r);}
         }
@@ -184,6 +187,7 @@ function unmTransportOwned(array $peer,string $path,string $kind='file'): array 
 
 function unmTransportActiveReservation(array $r): array {
     if(!empty($r['cleanupToken'])||!empty($r['retirementBlocked']))throw new RuntimeException('Retired/cleaning storage cannot accept ordinary transport operations.');
+    if(isset($r['liveMediaJob']))unmLiveMediaWriteGuard($r);
     return $r;
 }
 
@@ -446,7 +450,8 @@ function unmTransportMkdir(array $peer,string $path): array {
     unmTransportPath($path);
     if(in_array($path,[UNM_BOOT_DIR.'/incoming/seeds',UNM_OWNERSHIP_DIR],true)){if(!is_dir($path)&&!mkdir($path,0700,true))throw new RuntimeException('Unable to create metadata directory.');return unmTransportResult();}
     $allowed=false;
-    foreach(unmTransportReservations($peer) as $r){
+    $reservations=unmTransportReservations($peer);if(function_exists('unmLiveMediaReservations'))$reservations=array_merge($reservations,unmLiveMediaReservations($peer));
+    foreach($reservations as $r){
         foreach(array_merge(array_column((array)($r['storage']??[]),'destination'),(array)($r['files']??[])) as $dst)if(str_starts_with($dst,$path.'/'))$allowed=true;
         if(($r['stateDirectory']??'')===$path)$allowed=true;
     }
@@ -635,7 +640,8 @@ function unmTransportRsyncConfiguration(string $parent,string $filterFile): stri
 }
 
 function unmTransportRsync(array $peer,string $path): array {
-    $r=unmTransportOwned($peer,$path);$lock=unmTransportVmLock((string)$r['vmUuid']);unmTransportVmOff((string)$r['vmUuid']);
+    $r=unmTransportOwned($peer,$path);$lock=unmTransportVmLock((string)$r['vmUuid']);
+    if(isset($r['liveMediaJob'])){$liveLock=unmLiveVmLock((string)$r['vmUuid']);unmLiveMediaWriteGuard($r);}else unmTransportVmOff((string)$r['vmUuid']);
     // Excluding symlinks/hardlinks before starting is necessary even with chroot.
     unmTransportPath($path);$parent=dirname($path);unmTransportMkdir($peer,$parent);
     foreach((array)$r['storage'] as $s)if(($s['destination']??'')===$path&&($s['kind']??'')==='iso'&&file_exists($path))throw new RuntimeException('Existing ISOs must be checksum-reused, never overwritten.');
@@ -657,19 +663,8 @@ function unmTransportRsync(array $peer,string $path): array {
 
 /** Only this literal, numeric firmware knob may bypass the QEMU extension ban. */
 function unmTransportValidateOvmfPciMmio64(DOMElement $commandline): void {
-    $error='Only the numeric OVMF X-PciMmio64Mb firmware setting is permitted in a custom QEMU command line.';
-    if($commandline->attributes->length!==0)throw new RuntimeException($error);
-    $args=[];
-    foreach($commandline->childNodes as $child){
-        if($child instanceof DOMComment||($child instanceof DOMText&&trim($child->textContent)===''))continue;
-        if(!$child instanceof DOMElement||$child->namespaceURI!=='http://libvirt.org/schemas/domain/qemu/1.0'||$child->localName!=='arg'||$child->attributes->length!==1||$child->childNodes->length!==0)throw new RuntimeException($error);
-        $value=$child->getAttributeNode('value');
-        if(!$value||($value->namespaceURI!==null&&$value->namespaceURI!==''))throw new RuntimeException($error);
-        $args[]=$value->value;
-    }
-    // EDK2 accepts 0..16 TiB, expressed in MiB. Canonical decimal input also
-    // rules out QEMU option separators, file=, gen_id= and numeric overflow.
-    if(count($args)!==2||$args[0]!=='-fw_cfg'||!preg_match('~\A(?:name=)?opt/ovmf/X-PciMmio64Mb,string=(0|[1-9][0-9]{0,7})\z~D',$args[1],$m)||(int)$m[1]>16777216)throw new RuntimeException($error);
+    require_once __DIR__.'/live-firmware.php';
+    unmLiveValidateOvmfPciMmio64($commandline);
 }
 
 /** Reject libvirt features that can turn a VM definition into host code/file access. */

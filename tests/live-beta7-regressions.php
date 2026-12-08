@@ -19,7 +19,8 @@ ok7(array_column(unmLiveInspectXml($mapped)['disks'],'path')===['/mnt/zfspool/Sq
 foreach([['vda'=>'/mnt/cache/a.qcow2'],['vda'=>'/mnt/cache/a.qcow2','vdb'=>'/mnt/cache/b.raw','vdc'=>'/mnt/cache/c.raw']] as $maps)bad7(fn()=>unmLiveTargetXml($xml,$maps),'no missing or additional mapping');
 bad7(fn()=>unmLiveTargetXml($xml,'/mnt/cache/one.raw'),'legacy string mapping never maps multiple disks');
 foreach(['vdb'=>'vda','b.raw'=>'a.qcow2','type="raw"'=>'type="vmdk"','/mnt/cache/Squid Proxy/b.raw'=>'/mnt/user/Squid Proxy/b.raw'] as $from=>$to)bad7(fn()=>unmLiveInspectXml(str_replace($from,$to,$xml)),'invalid additional disk '.$from);
-bad7(fn()=>unmLiveInspectXml(str_replace('<readonly/>','<source file="/mnt/cache/install.iso"/><readonly/>',$xml)),'attached ISO remains blocked');
+ok7(count(unmLiveInspectXml(str_replace('<readonly/>','<source file="/mnt/cache/install.iso"/><readonly/>',$xml))['media'])===1,'read-only ISO has a separate reviewed media plan');
+bad7(fn()=>unmLiveInspectXml(str_replace('<readonly/>','<source dev="/dev/sr0"/><readonly/>',$xml)),'host optical device remains blocked');
 ok7(unmLiveDiskTotal([['bytes'=>12],['bytes'=>24]])===36,'aggregate capacity');bad7(fn()=>unmLiveDiskTotal([['bytes'=>PHP_INT_MAX],['bytes'=>1]]),'overflowing aggregate');
 bad7(fn()=>unmLiveDisks(['disks'=>$spec['disks'],'diskPath'=>'/mnt/cache/other.raw']),'legacy/new aliases must agree');
 $tpm='<tpm model="tpm-crb"><backend type="emulator" version="2.0" persistent_state="yes"><active_pcr_banks><sha256/></active_pcr_banks></backend></tpm>';
@@ -36,7 +37,7 @@ $pretty=str_replace(['<backend','<source type="dir"','</backend>'],["\n  <backen
 unmLiveNativeBinding(unmNativeDomain($pretty),$record);ok7(true,'native hook indentation cannot change the exact TPM contract');
 bad7(fn()=>unmLiveNativeBinding(unmNativeDomain(str_replace('b.raw','other.raw',$dest)),$record),'changed second disk rejected by native fence');
 bad7(fn()=>unmLiveNativeBinding(unmNativeDomain(str_replace('tpm-crb','tpm-tis',$dest)),$record),'changed TPM rejected by native fence');
-$blocked=str_replace(['mode="custom"','type="emulator"','<readonly/>'],['mode="host-passthrough"','type="external"','<source file="/mnt/cache/install.iso"/><readonly/>'],$withTpm);
+$blocked=str_replace(['mode="custom"','type="emulator"','cache="none"'],['mode="host-passthrough"','type="external"','cache="unsafe"'],$withTpm);
 $reasons=unmLiveXmlBlockers($blocked);ok7(count($reasons)>=3&&!array_diff(['cpu','tpm','storage'],array_column($reasons,'code')),'readiness lists independent CPU, TPM and storage blockers');
 $extra=str_replace(['machine="pc-q35-9.2"','</devices>'],['machine="q35"','<graphics type="spice"/></devices>'],$blocked);$reasons=unmLiveXmlBlockers($extra);ok7(!array_diff(['cpu','tpm','storage','machine','display'],array_column($reasons,'code')),'machine and display blockers are not hidden by an earlier CPU or TPM failure');
 ok7(unmReplicationPointInventoryEvidence(['points'=>[['id'=>'one'],['id'=>'two']]])['pointCount']===2,'source count comes from authenticated destination inventory');

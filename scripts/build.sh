@@ -21,6 +21,7 @@ mkdir -p "$STAGE/usr/local/emhttp/plugins/unmotion/licenses"
 cp "$("${UNM_GO:-go}" env GOROOT)/LICENSE" "$STAGE/usr/local/emhttp/plugins/unmotion/licenses/Go-LICENSE"
 
 find "$STAGE" -type d -exec chmod 0755 {} +
+find "$STAGE" -type f -exec chmod 0644 {} +
 chmod 0755 "$STAGE/etc/rc.d/rc.unmotion" "$STAGE/install/doinst.sh" "$STAGE/usr/local/sbin/"*
 chmod 0755 "$STAGE/etc/libvirt/hooks/qemu.d/50-unmotion-recovery"
 chmod 0755 "$STAGE/usr/local/emhttp/plugins/dynamix.plugin.manager/post-hooks/unmotion-package-cache"
@@ -59,6 +60,11 @@ cat <<EOF
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="$PLUGIN_URL" launch="&launch;" min="7.3.2" icon="exchange" support="https://github.com/rtho782/unmotion/issues">
 <CHANGES>
 ### unMotion $VERSION
+- Native full-copy live migration permits explicit writeback caching without adding --unsafe or disabling guest flushes.
+- Review destination CPU placement: remove source pins or choose a destination CPU set. Ordinary CPU shares/quotas remain; NUMA, realtime scheduling and host cache/address overrides remain excluded.
+- Keep a verified matching/mapped read-only ISO, copy it to a new destination library directory, or explicitly eject it from the active and persistent source. Copy requires direct-pool ISO storage and combined capacity checks. Incoming media is SHA-256 verified and sealed before native starts.
+- Permit only the existing strictly validated numeric OVMF X-PciMmio64Mb firmware setting in live migration; other executable overrides remain blocked.
+- Configure a 5-minute to 24-hour live deadline in Settings or per job, default 30 minutes. Jobs pin the value and credential/monitoring windows remain bounded. This is not a guest-pause target.
 - A completed live destination becomes a normal VM without reboot or a separate hand-back. Successful moves automatically clean up the exact obsolete source disks/NVRAM/TPM after transfer sessions close; blocked cleanup is reported separately, with old-copy start fences/history retained. Failed or unresolved transfers retain their data.
 - Permit same-vendor masked guests to move to an older physical CPU generation only after fresh complete guest CPU/nested validation. Repeat validation at receiver reservation; no physical-family ranking substitutes for compatibility proof.
 - Native OpenSSH/libvirt live migration without a custom payload relay, RPC inspector or extra application-controlled pause. Both peers must enable administrator-equivalent native migration trust. Disposable source-bound keys, persistent start fences and authenticated ownership reconciliation remain; this is not a per-path sandbox.
@@ -67,7 +73,7 @@ cat <<EOF
 - Older zvol GUID records can prove individual volumes. Unrecorded legacy file/TPM/NVRAM identities remain protected instead of being adopted by filename. No recursive cleanup is introduced; new successful jobs use the exact automatic cleanup described above.
 - Require a durable successful native finish receipt bound to the exact receiver boot, QEMU process and storage/XML contract before committing an uncommitted receiver. Paused state or received-byte counters alone do not prove transfer completion.
 - Experimental native software-TPM 2.0 live migration with fresh matching swtpm/libtpms checks, independent job/UUID-scoped destination state, exact native start fencing and retained source/partial state. No shared storage is required. Encrypted/custom-profile TPM backends remain excluded.
-- Live migration supports one to sixteen independent raw/qcow2 file disks or whole raw ZFS volumes, including mixed guests. Zvols remain zvols, with independent job-owned destinations and full reservations; unrelated block devices and attached ISOs remain excluded.
+- Live migration supports one to sixteen independent raw/qcow2 writable file disks or whole raw ZFS volumes, including mixed guests. Zvols retain full reservations. Read-only ISO media uses its separate reviewed plan; unrelated block devices remain excluded.
 - Fresh ZFS GUID/geometry and kernel device-lifetime checks protect zvol ownership. Capacity checks combine file/zvol budgets on shared destination pools, include allocation overhead and 20% free-space headroom, and preserve the destination dedup policy.
 - Display disk-copy and RAM pre-copy/convergence statistics separately; retransmitted bytes are not an overall completion percentage or a promised ETA.
 - Review live readiness even when a VM is ineligible. Show independent CPU, TPM, storage, device and network blockers; submission stays disabled until fresh preflight passes, and Start rechecks both hosts.
@@ -90,7 +96,10 @@ for file in etc/libvirt/hooks/qemu.d/50-unmotion-recovery usr/local/emhttp/plugi
 done
 printf ']; }\n'
 printf '\nfunction unmProcessTargetFenceTransitions(): array { return '
-php -r '$v=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);if(!is_array($v))exit(1);var_export($v);' "$ROOT/compatibility/native-fence-transitions.json"
+# Historical reviewed transitions do not authorize a different target graph.
+# Publish only entries whose entire target is byte-exact to this package;
+# changed fencing code has no compatible running-owner exception by default.
+php -r '$v=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);if(!is_array($v))exit(1);$paths=["/etc/libvirt/hooks/qemu.d/50-unmotion-recovery"];foreach(["native-fence","live-native-fence","live-firmware","live-storage","live-zvol-native","live-tpm","xml-canonical"] as $name)$paths[]="/usr/local/emhttp/plugins/unmotion/include/$name.php";$target=[];foreach($paths as $path){$hash=hash_file("sha256",$argv[2].$path);if($hash===false)exit(1);$target[$path]=$hash;}$current=[];foreach($v as $entry){if(!is_array($entry)||!isset($entry["from"],$entry["to"]))exit(1);if($entry["to"]===$target)$current[]=$entry;}var_export($current);' "$ROOT/compatibility/native-fence-transitions.json" "$STAGE"
 printf '; }\n'
 cat <<'EOF'
 try { unmProcessPreinstall(); } catch (Throwable $error) { echo 'unMotion update blocked: '.$error->getMessage()."\n"; exit(1); }

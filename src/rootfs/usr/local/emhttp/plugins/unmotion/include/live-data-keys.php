@@ -8,7 +8,8 @@ function unmLiveDataBootSeconds(): int {$text=(string)file_get_contents('/proc/u
 function unmLiveDataKeyRecord(array $j,string $publicKey): array {
     $publicKey=unmValidatePublicKey($publicKey);$key=unmManagedSshKeyId($publicKey);
     foreach(unmPeers() as $p)if(isset($p['incomingPublicKey'])&&unmManagedSshKeyId($p['incomingPublicKey'])===$key)throw new RuntimeException('A permanent pairing key cannot be used as a disposable key.');
-    return ['schemaVersion'=>1,'jobId'=>$j['id'],'vmUuid'=>$j['vmUuid'],'role'=>$j['role'],'sourceHostId'=>$j['sourceHostId'],'destinationHostId'=>$j['destinationHostId'],'bootId'=>unmNativeBoot(),'keyId'=>$key,'publicKey'=>$publicKey,'state'=>'ACTIVE','expiresAt'=>min($j['expiresAt'],time()+UNM_LIVE_TRANSFER_SECONDS+UNM_LIVE_TRANSPORT_GRACE_SECONDS),'expiresBoot'=>unmLiveDataBootSeconds()+UNM_LIVE_TRANSFER_SECONDS+UNM_LIVE_TRANSPORT_GRACE_SECONDS];
+    $window=unmLiveTransferSeconds($j)+UNM_LIVE_TRANSPORT_GRACE_SECONDS;
+    return ['schemaVersion'=>1,'jobId'=>$j['id'],'vmUuid'=>$j['vmUuid'],'role'=>$j['role'],'sourceHostId'=>$j['sourceHostId'],'destinationHostId'=>$j['destinationHostId'],'bootId'=>unmNativeBoot(),'keyId'=>$key,'publicKey'=>$publicKey,'state'=>'ACTIVE','expiresAt'=>min($j['expiresAt'],time()+$window),'expiresBoot'=>unmLiveDataBootSeconds()+$window];
 }
 function unmLiveDataKeyCheck(array $j,?string $key=null): array {
     $path=unmLiveDataKeyPath($j);if(is_link($path)||!is_file($path))throw new RuntimeException('Disposable migration key is unavailable.');$r=unmNativeJson($path);

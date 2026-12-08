@@ -2,6 +2,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Richard Skinner
 declare(strict_types=1);
+
+/** Shared literal firmware exception; usable by the command-free native hook. */
+function unmLiveValidateOvmfPciMmio64(DOMElement $commandline): void {
+    $error='Only the numeric OVMF X-PciMmio64Mb firmware setting is permitted in a custom QEMU command line.';
+    if($commandline->attributes->length!==0)throw new RuntimeException($error);$args=[];
+    foreach($commandline->childNodes as $child){
+        if($child instanceof DOMComment||($child instanceof DOMText&&trim($child->textContent)===''))continue;
+        if(!$child instanceof DOMElement||$child->namespaceURI!=='http://libvirt.org/schemas/domain/qemu/1.0'||$child->localName!=='arg'||$child->attributes->length!==1||$child->childNodes->length!==0)throw new RuntimeException($error);
+        $value=$child->getAttributeNode('value');if(!$value||($value->namespaceURI!==null&&$value->namespaceURI!==''))throw new RuntimeException($error);$args[]=$value->value;
+    }
+    if(count($args)!==2||$args[0]!=='-fw_cfg'||!preg_match('~\A(?:name=)?opt/ovmf/X-PciMmio64Mb,string=(0|[1-9][0-9]{0,7})\z~D',$args[1],$m)||(int)$m[1]>16777216)throw new RuntimeException($error);
+}
+function unmLiveFirmwareSettingsXml(DOMXPath $xp): ?int {
+    $block=null;$value=null;
+    foreach($xp->query('//*') as $node){
+        if(!$node->namespaceURI||in_array($node->namespaceURI,['http://unraid','unraid'],true))continue;
+        if($node->namespaceURI==='http://libvirt.org/schemas/domain/qemu/1.0'&&$node->localName==='commandline'&&$node->parentNode->isSameNode($xp->document->documentElement)&&$block===null){
+            unmLiveValidateOvmfPciMmio64($node);$block=$node;$value=(int)substr($node->getElementsByTagNameNS($node->namespaceURI,'arg')->item(1)->getAttribute('value'),strrpos($node->getElementsByTagNameNS($node->namespaceURI,'arg')->item(1)->getAttribute('value'),'=')+1);continue;
+        }
+        if($block!==null&&$node->parentNode->isSameNode($block))continue;
+        throw new RuntimeException('Custom executable extensions or managed recovery metadata are not supported by live migration.');
+    }
+    return $value;
+}
 require_once __DIR__.'/xml-canonical.php';
 
 /** Pure structural validation, also used by the local-only native start fence. */

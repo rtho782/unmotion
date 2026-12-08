@@ -7,6 +7,41 @@ require_once __DIR__.'/live-storage.php';
 require_once __DIR__.'/live-zvol-native.php';
 require_once __DIR__.'/live-tpm.php';
 function unmLiveNativeHelperHash(): string {return hash('sha256',hash_file('sha256',__FILE__).hash_file('sha256',__DIR__.'/live-firmware.php').hash_file('sha256',__DIR__.'/live-storage.php').hash_file('sha256',__DIR__.'/live-zvol-native.php').hash_file('sha256',__DIR__.'/live-tpm.php').hash_file('sha256',__DIR__.'/xml-canonical.php'));}
+/** Bounded CPU sets; physical availability is checked asynchronously on the receiver. */
+function unmLiveCpuSet(string $set): array {
+    if($set===''||strlen($set)>8192||!preg_match('/\A[0-9^,-]+\z/D',$set))throw new RuntimeException('Use a CPU list such as 0-3,8-11.');$out=[];
+    foreach(explode(',',$set) as $part){
+        if(!preg_match('/\A(\^?)(0|[1-9][0-9]{0,4})(?:-(0|[1-9][0-9]{0,4}))?\z/D',$part,$m))throw new RuntimeException('Malformed destination CPU set.');
+        $first=(int)$m[2];$last=isset($m[3])?(int)$m[3]:$first;if($last<$first||$last>16383||$last-$first>4095)throw new RuntimeException('CPU set exceeds supported bounds.');
+        for($i=$first;$i<=$last;$i++){if($m[1]==='^')unset($out[$i]);else $out[$i]=true;}if(count($out)>4096)throw new RuntimeException('CPU set is too large.');
+    }
+    if(!$out)throw new RuntimeException('CPU set cannot be empty.');$ids=array_keys($out);sort($ids,SORT_NUMERIC);return $ids;
+}
+function unmLiveCpuTuningXml(DOMXPath $xp): array {
+    if($xp->query('/domain/cputune')->length>1||$xp->query('/domain/numatune|/domain/cpu/cache|/domain/cpu/maxphysaddr')->length)throw new RuntimeException('NUMA and host-specific CPU cache/address overrides remain unsupported.');
+    $pins=false;$cpuset=$xp->evaluate('string(/domain/vcpu/@cpuset)');if($cpuset!==''){$cpuset=implode(',',unmLiveCpuSet($cpuset));$pins=true;}
+    $seen=[];foreach($xp->query('/domain/cputune/*') as $node){
+        $name=$node->tagName;$key=$name;
+        if(in_array($name,['vcpupin','emulatorpin','iothreadpin'],true)){
+            $pins=true;$id=$name==='vcpupin'?'vcpu':($name==='iothreadpin'?'iothread':null);
+            if($node->getElementsByTagName('*')->length||trim($node->textContent)!==''||$node->attributes->length!==($id===null?1:2))throw new RuntimeException('Unsupported CPU pinning attributes.');
+            if($id!==null){$n=$node->getAttribute($id);if(!preg_match('/\A(?:0|[1-9][0-9]{0,4})\z/D',$n)||($id==='vcpu'&&(int)$n>=(int)$xp->evaluate('string(/domain/vcpu)'))||($id==='iothread'&&((int)$n<1||(int)$n>(int)$xp->evaluate('string(/domain/iothreads)'))))throw new RuntimeException('CPU pin refers to an unavailable virtual thread.');$key.=':'.$n;}
+            unmLiveCpuSet($node->getAttribute('cpuset'));
+        }elseif(in_array($name,['shares','period','quota','global_period','global_quota','emulator_period','emulator_quota','iothread_period','iothread_quota'],true)){
+            if($node->attributes->length||$node->getElementsByTagName('*')->length||!preg_match('/\A(?:-1|[1-9][0-9]{0,9})\z/D',trim($node->textContent))||(!str_ends_with($name,'quota')&&trim($node->textContent)==='-1'))throw new RuntimeException('Unsupported CPU scheduling value.');
+        }else throw new RuntimeException('Only ordinary CPU shares/quotas and reviewed pinning are supported; cache/NUMA/realtime scheduling remains excluded.');
+        if(isset($seen[$key]))throw new RuntimeException('Duplicated CPU tuning entry.');$seen[$key]=true;
+    }
+    $node=$xp->query('/domain/cputune')->item(0);if($node&&$node->attributes->length)throw new RuntimeException('Unsupported CPU tuning attributes.');
+    $canonical='';if($node){$copy=$node->cloneNode(true);
+        // Native hook XML retains indentation; the asynchronous parser drops
+        // blank text. Bind the same tuning in either parser without touching
+        // values, attributes or the original XML. Existing compact hashes stay
+        // byte-compatible; changed pins/shares/quotas still fail the binding.
+        $strip=static function(DOMNode $n)use(&$strip):void{foreach(iterator_to_array($n->childNodes) as $child){if($child->nodeType===XML_TEXT_NODE&&trim($child->nodeValue)==='')$n->removeChild($child);else $strip($child);}};$strip($copy);
+        foreach($copy->childNodes as $child)if($child instanceof DOMElement&&$child->hasAttribute('cpuset'))$child->setAttribute('cpuset',implode(',',unmLiveCpuSet($child->getAttribute('cpuset'))));if($copy->getElementsByTagName('*')->length)$canonical=unmXmlCanonical($copy);}
+    return ['pinned'=>$pins,'hash'=>hash('sha256',$cpuset.'|'.$canonical)];
+}
 // Standalone synchronous hook helper. Never invoke libvirt, SSH or a peer here.
 function unmLiveNativeRecord(string $base,string $uuid): ?array {
     $path=$base.'/live-authority/'.$uuid.'.json';$marker=$base.'/live-managed/'.$uuid.'.json';
@@ -30,6 +65,10 @@ function unmLiveNativeBinding(array $d,array $r): void {
     $firmware=unmLiveFirmwareXml($xp,$d['uuid']);
     if(($r['firmware']??null)!==$firmware)throw new RuntimeException('Live-managed VM firmware binding changed.');
     if(($r['tpm']??null)!==unmLiveTpmXml($xp,$d['uuid']))throw new RuntimeException('Live-managed VM TPM binding changed.');
+    $media=unmLiveMediaXml($xp);$knob=unmLiveFirmwareSettingsXml($xp);$tuning=unmLiveCpuTuningXml($xp);
+    if(isset($r['liveOptionsVersion'])){
+        if($r['liveOptionsVersion']!==1||($r['media']??null)!==$media||($r['firmwareSetting']??null)!==$knob||($r['cpuTuningHash']??null)!==$tuning['hash']||!is_bool($r['mediaReady']??null))throw new RuntimeException('Live media, firmware or CPU placement changed after admission.');
+    }elseif($media||$knob!==null||$tuning['pinned'])throw new RuntimeException('This older admission does not authorize media, firmware overrides or CPU pinning.');
     if(isset($r['disks'])){
         $actual=unmLiveDisksXml($xp);$expected=array_map('unmLiveDiskIdentity',unmLiveDisks($r));
         if($actual!==$expected)throw new RuntimeException('Live-managed VM disk bindings changed.');
@@ -42,6 +81,7 @@ function unmLiveNativeBinding(array $d,array $r): void {
 function unmLiveNativeDecision(array $r,array $d,string $op,string $phase,?array $a,string $boot,int $now,?array $qemu=null): ?array {
     unmLiveNativeBinding($d,$r);
     if($op==='release')return null;
+    if(($r['role']??'')==='destination'&&isset($r['liveOptionsVersion'])&&($r['mediaReady']??false)!==true)throw new RuntimeException('Incoming ISO media has not been fully verified; no start is authorized.');
     if(($r['workflow']??'')==='ordinary-pending')throw new RuntimeException('Reviewed hand-back is pending; native starts remain fenced.');
     if(($r['workflow']??'')==='ordinary'&&$op==='migrate')throw new RuntimeException('Ordinary receivers cannot consume a live incoming permit.');
     if($op==='reconnect'){

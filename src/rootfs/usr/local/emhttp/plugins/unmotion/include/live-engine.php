@@ -28,6 +28,7 @@ function unmLiveAuthority(array $j,string $state,string $disk,?array $qemu=null)
     $r=['schemaVersion'=>1,'vmUuid'=>$j['vmUuid'],'vmName'=>$j['vmName'],'jobId'=>$j['id'],'role'=>$j['role'],'state'=>$state,'diskPath'=>$disk,'sourceHostId'=>$j['sourceHostId'],'destinationHostId'=>$j['destinationHostId'],'bootId'=>unmNativeBoot(),'expiresAt'=>$j['expiresAt'],'updatedAt'=>gmdate('c')];
     $xml=$j['role']==='source'?($j['spec']['persistentXml']??null):($j['persistentXml']??null);
     if($xml!==null){$xp=new DOMXPath(unmCpuCompatibilityXml($xml));$r['firmware']=unmLiveFirmwareXml($xp,$j['vmUuid']);$r['disks']=unmLiveDisksXml($xp);$r['tpm']=unmLiveTpmXml($xp,$j['vmUuid']);$saved=$j['role']==='source'?($j['spec']['disks']??null):($j['disks']??null);if($saved!==null){$enriched=unmLiveDisks(['disks'=>$saved]);if(array_map('unmLiveDiskIdentity',$enriched)!==$r['disks'])throw new RuntimeException('Authority storage metadata does not match its XML.');$r['disks']=$enriched;}}
+    if(($j['liveOptionsVersion']??null)===1&&$xml!==null){$r['liveOptionsVersion']=1;$r['media']=unmLiveMediaXml($xp);$r['firmwareSetting']=unmLiveFirmwareSettingsXml($xp);$r['cpuTuningHash']=unmLiveCpuTuningXml($xp)['hash'];$r['mediaReady']=$j['role']==='source'||($j['mediaSealed']??false)===true;}
     $base=UNM_BOOT_DIR;unmLivePrivateDir($base.'/live-authority');unmLivePrivateDir($base.'/live-managed');
     $lock=unmNativeLock('live-'.$j['vmUuid']);
     try{
@@ -73,12 +74,11 @@ function unmLiveInspectXml(string $xml): array {
     $firmware=unmLiveFirmwareXml($xp,$uuid);
     $tpm=unmLiveTpmXml($xp,$uuid);
     if($xp->query('/domain/devices/graphics[@type!="vnc"]|/domain/devices/graphics/gl[@enable="yes"]|/domain/devices/video/model/acceleration[@accel3d="yes"]|/domain/devices/audio[@type!="none"]')->length)throw new RuntimeException('Live migration supports VNC/headless display without host GPU acceleration or host audio.');
-    foreach($xp->query('//*') as $node)if($node->namespaceURI&&$node->namespaceURI!=='http://unraid'&&$node->namespaceURI!=='unraid')throw new RuntimeException('Custom executable extensions or managed recovery metadata are not supported by live migration.');
-    if($xp->query('/domain/cputune|/domain/numatune|/domain/cpu/cache|/domain/cpu/maxphysaddr')->length)throw new RuntimeException('Remove host CPU/NUMA pinning and host-specific CPU cache/address overrides before live migration in this beta.');
+    $firmwareSetting=unmLiveFirmwareSettingsXml($xp);$tuning=unmLiveCpuTuningXml($xp);
     $disks=unmLiveDisksXml($xp);$first=$disks[0];
     foreach($xp->query('/domain/devices/interface') as $nic)if($nic->getAttribute('type')!=='bridge'||$xp->query('./virtualport|./bandwidth|./vlan|./filterref|./script',$nic)->length)throw new RuntimeException('Live migration supports ordinary bridge NICs only, without host-specific scripts/VLAN/filter settings.');
     if($xp->evaluate('string(/domain/memory/@unit)')!=='KiB'||$xp->query('/domain/vcpu[@current and @current != text()]')->length||(int)$xp->evaluate('string(/domain/vcpu)')<1||(int)$xp->evaluate('string(/domain/memory)')<32768)throw new RuntimeException('Unsupported live memory/vCPU units or hotplug configuration.');
-    return ['vmUuid'=>$uuid,'vmName'=>$name,'machine'=>$machine,'firmware'=>$firmware,'tpm'=>$tpm,'cpuXml'=>unmLiveCpu($xml),'disks'=>$disks,'diskPath'=>$first['path'],'format'=>$first['format'],'diskTarget'=>$first['target'],'bridges'=>array_map(fn($n)=>$n->getAttribute('bridge'),iterator_to_array($xp->query('/domain/devices/interface/source'))),'memoryKiB'=>(int)$xp->evaluate('string(/domain/memory)'),'vcpus'=>(int)$xp->evaluate('string(/domain/vcpu)')];
+    return ['vmUuid'=>$uuid,'vmName'=>$name,'machine'=>$machine,'firmware'=>$firmware,'firmwareSetting'=>$firmwareSetting,'tuning'=>$tuning,'media'=>unmLiveMediaXml($xp),'tpm'=>$tpm,'cpuXml'=>unmLiveCpu($xml),'disks'=>$disks,'diskPath'=>$first['path'],'format'=>$first['format'],'diskTarget'=>$first['target'],'bridges'=>array_map(fn($n)=>$n->getAttribute('bridge'),iterator_to_array($xp->query('/domain/devices/interface/source'))),'memoryKiB'=>(int)$xp->evaluate('string(/domain/memory)'),'vcpus'=>(int)$xp->evaluate('string(/domain/vcpu)')];
 }
 function unmLiveFirmwareFile(string $path,bool $digest): array {
     clearstatcache(true,$path);$s=@lstat($path);
@@ -110,7 +110,7 @@ function unmLivePlatform(bool $needTpm=false): array {
     $caps=unmCpuCompatibilityXml(unmLiveCommand(['virsh','capabilities']));$xp=new DOMXPath($caps);$vendor=$xp->evaluate('string(/capabilities/host/cpu/vendor)');$model=$xp->evaluate('string(/capabilities/host/cpu/model)');
     $cpu=(string)file_get_contents('/proc/cpuinfo');preg_match('/^cpu family\s*:\s*(\d+)/m',$cpu,$family);preg_match('/^model\s*:\s*(\d+)/m',$cpu,$number);
     if(!in_array($vendor,['Intel','AMD'],true)||(int)($family[1]??0)<1||!isset($number[1]))throw new RuntimeException('A usable physical x86 CPU identity is unavailable.');
-    return ['version'=>UNM_VERSION,'liveMigrationVersion'=>4,'liveDataTransportVersion'=>unmLiveNativeDataVersion(),'nativeLiveVersion'=>1,'liveNormalVersion'=>1,'nativeLiveTrust'=>(unmLoadConfig()['trusted_native_live']??false)===true,'sshCipher'=>unmSshCipher(),'hostId'=>unmHostId(),'bootId'=>unmNativeBoot(),'vendor'=>$vendor,'model'=>$model,'family'=>(int)($family[1]??0),'modelNumber'=>(int)($number[1]??0),'hypervisor'=>$v,'imageDirectory'=>(string)unmLoadConfig()['image_dir'],'tpm'=>$needTpm?unmLiveTpmPlatform():null];
+    return ['version'=>UNM_VERSION,'liveMigrationVersion'=>4,'liveDataTransportVersion'=>unmLiveNativeDataVersion(),'nativeLiveVersion'=>1,'liveNormalVersion'=>1,'liveOptionsVersion'=>1,'nativeLiveTrust'=>(unmLoadConfig()['trusted_native_live']??false)===true,'sshCipher'=>unmSshCipher(),'hostId'=>unmHostId(),'bootId'=>unmNativeBoot(),'vendor'=>$vendor,'model'=>$model,'family'=>(int)($family[1]??0),'modelNumber'=>(int)($number[1]??0),'hypervisor'=>$v,'imageDirectory'=>(string)unmLoadConfig()['image_dir'],'tpm'=>$needTpm?unmLiveTpmPlatform():null];
 }
 function unmLiveHostVendorCompatible(array $source,array $destination): bool {
     // This is ONLY the vendor boundary, not a CPU compatibility proof. Both
@@ -132,11 +132,18 @@ function unmLiveValidateDestination(array $spec): void {
     if(unmNativeRecordForVm(UNM_BOOT_DIR,$spec['vmUuid'])!==null)throw new RuntimeException('Recovery-managed VMs are excluded from live migration.');
     $a=unmLiveNativeRecord(UNM_BOOT_DIR,$spec['vmUuid']);if($a!==null&&!in_array($a['state'],['RETIRED','ABORTED'],true))throw new RuntimeException('Existing live migration authority is not retired.');
 }
+/** Completed retirement history is inert, not an active replication owner.
+ * Require the same exact receipts/recovery-idle proof as starting a new cycle;
+ * a disabled policy or an ENDED label alone is not sufficient. */
+function unmLiveReplicationPolicyGuard(array $policy,array $retirement): void {
+    if(($policy['enabled']??true)!==false||!$retirement)throw new RuntimeException('End the replication cycle before live migration; pausing it is not enough.');
+    unmReplicationAssertCycleEnded($policy,$retirement);
+}
 function unmLiveSource(string $uuid): array {
     unmLiveCleanupInterlock($uuid);
     $uuid=unmTransportUuid($uuid);if(unmNativeRecordForVm(UNM_BOOT_DIR,$uuid)!==null)throw new RuntimeException('Recovery-managed VMs are excluded from live migration.');
     if(unmActiveVmJob($uuid,unmJobs())!==null)throw new RuntimeException('Another migration/clone job already owns this VM.');
-    foreach(glob(UNM_REPLICATIONS_DIR.'/*/policy.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$uuid)throw new RuntimeException('Replication policies must be removed before live migration.');
+    foreach(glob(UNM_REPLICATIONS_DIR.'/*/policy.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$uuid){$policy=unmReplicationPolicy(basename(dirname($path)));unmLiveReplicationPolicyGuard($policy,unmCleanupRead(unmRetirementPath($policy['id'])));}
     foreach(glob(UNM_SEEDS_DIR.'/*/seed.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$uuid)throw new RuntimeException('Remove prepared Warm Moves before live migration.');
     $authority=unmLiveNativeRecord(UNM_BOOT_DIR,$uuid);if($authority&&$authority['state']!=='OWNER')throw new RuntimeException('An unresolved live handover fences this VM.');
     $state=unmLiveVmState($uuid);if(!in_array($state['state'],['running','idle'],true))throw new RuntimeException('Live migration requires a running VM.');
@@ -169,21 +176,28 @@ function unmLiveSource(string $uuid): array {
         if(($info['format']??'')!==$disk['format']||isset($info['backing-filename'])||!empty($info['encrypted'])||!empty($info['snapshots'])||!is_int($info['virtual-size']??null)||$info['virtual-size']<1)throw new RuntimeException('Backing chains, internal snapshots and encrypted disks are excluded from this beta.');
         $disk['bytes']=$info['virtual-size'];
     }unset($disk);
-    $spec['diskBytes']=$spec['disks'][0]['bytes'];$spec['totalDiskBytes']=unmLiveDiskTotal($spec['disks']);$spec['liveXml']=$live;$spec['persistentXml']=$persistent;$spec['qemu']=unmNativeQemu($uuid,$spec['vmName']);return $spec;
+    if($pending['media']!==$spec['media']||$pending['firmwareSetting']!==$spec['firmwareSetting'])throw new RuntimeException('Pending ISO or firmware-setting changes must be reconciled before live migration.');
+    $spec['diskBytes']=$spec['disks'][0]['bytes'];$spec['totalDiskBytes']=unmLiveDiskTotal($spec['disks']);$spec['liveXml']=$live;$spec['persistentXml']=$persistent;$spec['qemu']=unmNativeQemu($uuid,$spec['vmName']);$spec['mediaEvidence']=unmLiveMediaSource($spec);return $spec;
 }
-function unmLivePreview(string $uuid,string $peerId): array {
+function unmLivePreview(string $uuid,string $peerId,array $options=[]): array {
+    $options=unmLiveOptions($options);
     unmLiveTrustedRequire();
     $peer=unmPeer($peerId);if(($peer['pairingState']??'')!=='paired')throw new RuntimeException('Completed pairing is required.');unmAssertRemotePeerHost($peer['host']);
     $spec=unmLiveSource($uuid);$local=unmLivePlatform($spec['tpm']!==null);unmLiveAssertVersion($local,unmHostId());
     $caps=unmRemote($peer,'/usr/local/sbin/unmotion-agent capabilities',20);$cap=$caps['code']===0?json_decode($caps['stdout'],true):null;
     unmLiveAssertVersion(is_array($cap)?$cap:[],$peer['hostId'],true);
     if(($cap['nativeLiveVersion']??null)!==1||($cap['nativeLiveTrust']??false)!==true)throw new RuntimeException('The destination must support native handover and explicitly enable native live migration trust in Settings.');
-    try{$remote=unmLiveRpc($peer,'inspect',['xml'=>$spec['liveXml'],'firmware'=>$spec['firmwareEvidence'],'disks'=>$spec['disks']],45);}catch(Throwable $e){if(str_contains($e->getMessage(),'Unsupported unMotion RPC'))throw new RuntimeException('Live migration requires matching '.UNM_VERSION.' on both peers. Cold/Warm Move protocol-7 compatibility is unchanged.');throw $e;}
+    if(($cap['liveOptionsVersion']??null)!==1)throw new RuntimeException('Both peers need the 0.5.3 CPU/media/deadline capability.');
+    try{$remote=unmLiveRpc($peer,'inspect',['xml'=>$spec['liveXml'],'firmware'=>$spec['firmwareEvidence'],'disks'=>$spec['disks'],'options'=>$options,'mediaEvidence'=>$spec['mediaEvidence']],120);}catch(Throwable $e){if(str_contains($e->getMessage(),'Unsupported unMotion RPC'))throw new RuntimeException('Live migration requires matching '.UNM_VERSION.' on both peers. Cold/Warm Move protocol-7 compatibility is unchanged.');throw $e;}
     unmLiveAssertVersion(is_array($remote['platform']??null)?$remote['platform']:[],$peer['hostId']);
     unmLiveTpmCompatible($spec['tpm'],$local['tpm'],$remote['platform']['tpm']??null);
     if(!unmLiveHostVendorCompatible($local,$remote['platform']))throw new RuntimeException('Live migration requires the same supported CPU vendor on both hosts; the active guest CPU must also pass fresh destination validation.');
     if($local['hypervisor']!==$remote['platform']['hypervisor'])throw new RuntimeException('Live migration requires matching qualified QEMU/libvirt versions.');
-    return ['vmUuid'=>$uuid,'vmName'=>$spec['vmName'],'peerId'=>$peerId,'spec'=>$spec,'local'=>$local,'remote'=>$remote['platform'],'capacity'=>$remote['capacity'],'warnings'=>['The guest will briefly pause during handover; this is not a zero-latency guarantee.','Bridge names are checked, but equivalent physical networks and any in-guest VLAN configuration remain your responsibility.','Full virtual capacity plus allocation overhead and free-space headroom is budgeted. Zvols are fully reserved, file images remain sparse; concurrent external allocations can still consume free capacity.','After confirmed handover the destination is a normal VM, without a restart. Verified obsolete source disks/NVRAM/TPM are deleted automatically; blocked cleanup is reported separately. Failed or unresolved copies remain retained.']];
+    $pre=['vmUuid'=>$uuid,'vmName'=>$spec['vmName'],'peerId'=>$peerId,'spec'=>$spec,'local'=>$local,'remote'=>$remote['platform'],'capacity'=>$remote['capacity'],'options'=>$options,'mediaPlan'=>$remote['mediaPlan'],'warnings'=>['The guest will briefly pause during handover; this is not a zero-latency guarantee.','Bridge names are checked, but equivalent physical networks and any in-guest VLAN configuration remain your responsibility.','Full virtual capacity plus allocation overhead and free-space headroom is budgeted. Zvols are fully reserved, file images remain sparse; concurrent external allocations can still consume free capacity.','After confirmed handover the destination is a normal VM, without a restart. Verified obsolete source disks/NVRAM/TPM are deleted automatically; blocked cleanup is reported separately. Failed or unresolved copies remain retained.']];
+    if($spec['tuning']['pinned'])$pre['warnings'][]=$options['pinning']==='unpin'?'Destination CPU pinning will be removed; source placement is unchanged.':'Destination execution will use CPU set '.$options['cpuSet'].'; individual source thread pins are replaced.';
+    if($spec['media']&&$options['isoAction']==='eject')$pre['warnings'][]='Start explicitly ejects attached ISOs from the running and persistent source before migration. They stay ejected if a later step fails.';
+    if($options['isoAction']==='copy'&&$spec['media'])$pre['warnings'][]='Copied ISOs remain in the destination ISO library; they are read-only media, not obsolete writable VM disks.';
+    return $pre;
 }
 function unmLiveTargetXml(string $xml,string|array $diskPath,?string $nvramPath=null,?string $tpmPath=null): string {
     $d=unmCpuCompatibilityXml($xml);$xp=new DOMXPath($d);$d->documentElement->removeAttribute('id');
@@ -195,9 +209,8 @@ function unmLiveTargetXml(string $xml,string|array $diskPath,?string $nvramPath=
     if(count($diskPath)!==count($disks)||array_diff(array_keys($diskPath),array_column($disks,'target')))throw new RuntimeException('Destination disk mappings differ from the admitted disks.');
     foreach($xp->query('/domain/devices/disk[@device="disk"]') as $disk){$target=$xp->evaluate('string(target/@dev)',$disk);$source=$xp->query('./source',$disk)->item(0);if(!$source||!is_string($diskPath[$target]??null))throw new RuntimeException('Missing live disk mapping.');$source->setAttribute($disk->getAttribute('type')==='block'?'dev':'file',$diskPath[$target]);$source->removeAttribute('index');}
     if($nvramPath!==null){$nv=$xp->query('/domain/os/nvram')->item(0);if(!$nv)throw new RuntimeException('Unexpected destination NVRAM.');$nv->nodeValue=$nvramPath;}
-    foreach(iterator_to_array($xp->query('/domain/devices/disk[@device="cdrom"]/source')) as $source)$source->parentNode->removeChild($source);
     if($tpmPath!==null){$uuid=trim($xp->evaluate('string(/domain/uuid)'));if(!unmLiveTpmPathAllowed($tpmPath,$uuid,true))throw new RuntimeException('Destination TPM path is not independently job/UUID scoped.');$backend=$xp->query('/domain/devices/tpm/backend')->item(0);if(!$backend)throw new RuntimeException('Unexpected destination TPM.');foreach(iterator_to_array($xp->query('./source',$backend)) as $source)$backend->removeChild($source);$source=$d->createElement('source');$source->setAttribute('type','dir');$source->setAttribute('path',$tpmPath);$backend->insertBefore($source,$backend->firstChild);$backend->setAttribute('persistent_state','yes');}
-    $result=$d->saveXML();$spec=unmLiveInspectXml($result);unmTransportValidateDomainXml($result,$spec['vmUuid'],null,['zvolPathVersion'=>1]);return $result;
+    $result=$d->saveXML();$spec=unmLiveInspectXml($result);unmTransportValidateDomainXml($result,$spec['vmUuid'],null,['zvolPathVersion'=>1,'firmwareSettings'=>['ovmfPciMmio64'=>true]]);return $result;
 }
 function unmLivePeerJob(array $peer,string $id,?string $token=null): array {
     $j=unmLiveJob($id);$expected=$j['role']==='source'?$j['destinationHostId']:$j['sourceHostId'];
@@ -215,16 +228,23 @@ function unmLiveRemote(array $peer,array $a): array {
     if(in_array($action,['cleanup-owner','cleanup-proof','cleanup-lease','cleanup-release'],true))return unmLiveCleanupRemote($peer,$a);
     if(in_array($action,['handback-ack','handback-proof'],true))return unmLiveHandbackRemote($peer,$a);
     if(in_array($action,['ordinary-accept','ordinary-proof','ordinary-commit'],true))return unmLiveOrdinaryRemote($peer,$a);
-    $keys=match($action){'inspect'=>['action','xml','firmware','disks'],'reserve'=>['action','jobId','token','liveXml','persistentXml','sourcePlatform'],'status'=>['action','jobId'],'source-proof','reconcile-proof'=>['action','jobId','nonce'],'reauthorize'=>['action','jobId','token','nonce'],'commit'=>['action','jobId','token'],'abort'=>['action','jobId','token','vmUuid'],'abandon-unreserved'=>['action','jobId','token','vmUuid','nonce'],default=>throw new RuntimeException('Unknown live operation.')};
+    $keys=match($action){'inspect'=>['action','xml','firmware','disks','options','mediaEvidence'],'reserve'=>['action','jobId','token','liveXml','persistentXml','sourcePlatform'],'media-ready'=>['action','jobId','token'],'status'=>['action','jobId'],'source-proof','reconcile-proof'=>['action','jobId','nonce'],'reauthorize'=>['action','jobId','token','nonce'],'commit'=>['action','jobId','token'],'abort'=>['action','jobId','token','vmUuid'],'abandon-unreserved'=>['action','jobId','token','vmUuid','nonce'],default=>throw new RuntimeException('Unknown live operation.')};
     if(array_diff(array_keys($a),$keys)||array_diff($keys,array_keys($a)))throw new RuntimeException('Invalid live operation fields.');
     if($action==='abandon-unreserved')return unmLiveAbandonUnreserved($peer,$a,true);
     if($action==='status'&&!file_exists(unmLiveJobPath((string)$a['jobId']))&&!is_link(unmLiveJobPath((string)$a['jobId'])))return ['success'=>true,'jobId'=>$a['jobId'],'hostId'=>unmHostId(),'notReserved'=>true]; // No authority/VM-absence claim yet.
-    if($action==='inspect'){$s=unmLiveInspectXml((string)$a['xml']);$disks=unmLiveDisks(['disks'=>$a['disks']]);if(array_map('unmLiveDiskIdentity',$disks)!==$s['disks'])throw new RuntimeException('Capacity metadata does not match source XML.');unmLiveFirmwareDestination($s['firmware'],$a['firmware']);unmLiveTargetXml((string)$a['xml'],array_column($s['disks'],'path','target'));unmLiveValidateDestination($s);return ['success'=>true,'platform'=>unmLivePlatform($s['tpm']!==null),'capacity'=>unmLiveStoragePlan($disks)];}
+    if($action==='inspect'){
+        $s=unmLiveInspectXml((string)$a['xml']);$options=unmLiveOptions($a['options']);$disks=unmLiveDisks(['disks'=>$a['disks']]);if(array_map('unmLiveDiskIdentity',$disks)!==$s['disks'])throw new RuntimeException('Capacity metadata does not match source XML.');
+        $media=unmLiveMediaPlan($s['media'],$a['mediaEvidence'],$options);$placed=unmLiveMediaTargetXml(unmLivePlaceCpu((string)$a['xml'],$options,true),$media,$options['isoAction']==='eject');
+        unmLiveFirmwareDestination($s['firmware'],$a['firmware']);unmLiveTargetXml($placed,array_column($s['disks'],'path','target'));unmLiveValidateDestination(unmLiveInspectXml($placed));
+        return ['success'=>true,'platform'=>unmLivePlatform($s['tpm']!==null),'capacity'=>unmLiveMediaCapacity(unmLiveStoragePlan($disks),$media),'mediaPlan'=>$media];
+    }
     if($action==='reserve'){
         unmLiveTrustedRequire();
         if(($a['sourcePlatform']['liveNormalVersion']??null)!==1||!is_bool($a['sourcePlatform']['sourceAutostart']??null))throw new RuntimeException('Normal completion/autostart contract is missing from the source.');
         if(($a['sourcePlatform']['nativeLiveVersion']??null)!==1||($a['sourcePlatform']['nativeLiveTrust']??false)!==true)throw new RuntimeException('Source native migration trust is not enabled.');
         $cipher=unmSshCipher(['ssh_cipher'=>$a['sourcePlatform']['sshCipher']??'']);
+        if(($a['sourcePlatform']['liveOptionsVersion']??null)!==1||!is_array($a['sourcePlatform']['liveOptions']??null)||!is_array($a['sourcePlatform']['mediaEvidence']??null))throw new RuntimeException('CPU/media/deadline admission is missing.');
+        $options=unmLiveOptions($a['sourcePlatform']['liveOptions']);$seconds=$options['timeoutSeconds'];$jobLifetime=max(21600,2*$seconds+1800);
         $admission=unmTransportAdmissionLock();
         try{
             $id=unmLiveId((string)$a['jobId']);if(file_exists(unmLiveJobPath($id)))throw new RuntimeException('Live job is already reserved.');
@@ -236,17 +256,20 @@ function unmLiveRemote(array $peer,array $a): array {
             foreach(glob(unmLiveRoot().'/jobs/*/job.json')?:[] as $path){$old=unmLoadJson($path);if(!in_array($old['state']??'', ['COMPLETE','ABORTED','CANCELLED','FAILED','PROBE_FINISHED'],true))throw new RuntimeException('Another live migration needs to finish or be reconciled on this host.');}
             $reply=unmLiveRpc($peer,'source-proof',['jobId'=>$id,'nonce'=>bin2hex(random_bytes(16))]);
             if(($reply['authority']??'')!=='MOVING'||($reply['spec']['vmUuid']??'')!==$s['vmUuid']||array_map('unmLiveDiskIdentity',unmLiveDisks($reply['spec']??[]))!==$s['disks']||($reply['spec']['liveHash']??'')!==unmLiveXmlHash((string)$a['liveXml']))throw new RuntimeException('Fresh source ownership/VM proof failed.');
+            if(($reply['spec']['options']??null)!==$options||($reply['spec']['mediaEvidence']??null)!==$a['sourcePlatform']['mediaEvidence'])throw new RuntimeException('Fresh source CPU/media/deadline choices changed.');
+            $mediaPlan=unmLiveMediaPlan($s['media'],$reply['spec']['mediaEvidence'],$options,$id);$mediaSealed=!in_array(true,array_column($mediaPlan,'copy'),true);
             unmLiveFirmwareDestination($s['firmware'],$reply['spec']['firmware']??null);
-            $plan=unmLiveStoragePlan(unmLiveDisks($reply['spec']),$id);$disks=$plan['disks'];$disk=$disks[0]['path'];
+            $plan=unmLiveMediaCapacity(unmLiveStoragePlan(unmLiveDisks($reply['spec']),$id),$mediaPlan);$disks=$plan['disks'];$disk=$disks[0]['path'];
             if($plan['imageDirectory']!==null){$dir=$plan['imageDirectory'].'/unmotion-'.$id;if(file_exists($dir)||is_link($dir))throw new RuntimeException('Destination image directory already exists.');}
             $nvram=$s['firmware']===null?null:'/etc/libvirt/qemu/nvram/'.$s['vmUuid'].'_VARS-unmotion-'.$id.'.fd';
             $tpmPath=$s['tpm']===null?null:unmLiveTpmDestination($s['vmUuid'],$id);
-            $maps=array_column($disks,'path','target');$live=unmLiveTargetXml((string)$a['liveXml'],$maps,$nvram,$tpmPath);$persistent=unmLiveTargetXml((string)$a['persistentXml'],$maps,$nvram,$tpmPath);
+            $maps=array_column($disks,'path','target');$live=unmLiveTargetXml(unmLiveMediaTargetXml(unmLivePlaceCpu((string)$a['liveXml'],$options,true),$mediaPlan),$maps,$nvram,$tpmPath);$persistent=unmLiveTargetXml(unmLiveMediaTargetXml(unmLivePlaceCpu((string)$a['persistentXml'],$options,true),$mediaPlan),$maps,$nvram,$tpmPath);
             preg_match('/^MemAvailable:\s+(\d+) kB/m',(string)file_get_contents('/proc/meminfo'),$available);if($s['memoryKiB']>(int)($available[1]??0)*0.8)throw new RuntimeException('Insufficient destination memory headroom.');
             // Journal intent before any storage is created. No incoming QEMU
             // authority exists until every image/volume and firmware is ready.
             $intent=['schemaVersion'=>1,'id'=>$id,'vmUuid'=>$s['vmUuid'],'vmName'=>$s['vmName'],'role'=>'destination','peerId'=>$peer['id'],'sourceHostId'=>$peer['hostId'],'destinationHostId'=>unmHostId(),'bootId'=>unmNativeBoot(),'expiresAt'=>time()+21600,'state'=>'RESERVING','tokenHash'=>hash('sha256',$token),'runtime'=>unmLiveRuntime($id),'diskPath'=>$disk,'createdAt'=>gmdate('c'),'message'=>'Reserving storage; no incoming execution authority','capacity'=>$plan,'priorAuthority'=>unmLiveNativeRecord(UNM_BOOT_DIR,$s['vmUuid']),'disks'=>$plan['disks'],'persistentXml'=>$persistent,'cleanupTpmPath'=>$tpmPath];unmLiveStoreJob($intent);unmLiveCommand(['sync','-f',unmLiveJobPath($id)]);
             // Fence ordinary/native starts during potentially slow provisioning.
+            $intent['expiresAt']=time()+$jobLifetime;$intent['liveOptionsVersion']=1;$intent['options']=$options;$intent['transferSeconds']=$seconds;$intent['mediaPlan']=$mediaPlan;$intent['mediaRoot']=rtrim((string)unmLoadConfig()['iso_dir'],'/');$intent['mediaSealed']=$mediaSealed;unmLiveStoreJob($intent);
             // ABORTED grants no incoming permit. RECEIVING is written only after
             // every volume/image is ready and a second destination check passes.
             unmLiveValidateDestination($s);unmLiveAuthority($intent,'ABORTED',$disk);
@@ -262,8 +285,9 @@ function unmLiveRemote(array $peer,array $a): array {
             }
             $j=['schemaVersion'=>1,'id'=>$id,'vmUuid'=>$s['vmUuid'],'vmName'=>$s['vmName'],'role'=>'destination','peerId'=>$peer['id'],'sourceHostId'=>$peer['hostId'],'destinationHostId'=>unmHostId(),'bootId'=>unmNativeBoot(),'expiresAt'=>time()+21600,'state'=>'DESTINATION_READY','tokenHash'=>hash('sha256',$token),'runtime'=>unmLiveRuntime($id),'destinationXml'=>$live,'persistentXml'=>$persistent,'diskPath'=>$disk,'diskTarget'=>$s['diskTarget'],'disks'=>$disks,'createdAt'=>gmdate('c'),'message'=>'Reserved; waiting for encrypted disk/RAM transfer'];
             $j['normalCompletionVersion']=1;$j['sourceAutostart']=$a['sourcePlatform']['sourceAutostart'];
+            $j['expiresAt']=time()+$jobLifetime;$j['liveOptionsVersion']=1;$j['options']=$options;$j['transferSeconds']=$seconds;$j['mediaPlan']=$mediaPlan;$j['mediaRoot']=$intent['mediaRoot'];$j['mediaSealed']=$mediaSealed;
             unmLiveValidateDestination($s);$j['schemaVersion']=2;$j['nativeHandoverVersion']=1;$j['sshCipher']=$cipher;$j['sourceBootId']=$reply['bootId'];$j['destinationBootId']=unmNativeBoot();$j['capacity']=$plan;$j['cleanupManifest']=$intent['cleanupManifest']??null;$j['cleanupTpmPath']=$tpmPath;unmLivePrivateDir($j['runtime']);unmLiveStoreJob($j);unmLiveAuthority($j,'RECEIVING',$disk);
-            return ['success'=>true,'destinationXml'=>$live,'persistentXml'=>$persistent,'diskPath'=>$disk,'disks'=>$disks,'destinationBootId'=>$j['destinationBootId']];
+            return ['success'=>true,'destinationXml'=>$live,'persistentXml'=>$persistent,'diskPath'=>$disk,'disks'=>$disks,'mediaPlan'=>$mediaPlan,'destinationBootId'=>$j['destinationBootId']];
         }finally{flock($admission,LOCK_UN);fclose($admission);}
     }
     if($action==='abort'&&!file_exists(unmLiveJobPath((string)$a['jobId']))&&!is_link(unmLiveJobPath((string)$a['jobId'])))return unmLiveAbandonUnreserved($peer,$a);
@@ -271,6 +295,7 @@ function unmLiveRemote(array $peer,array $a): array {
     if($action==='abort'&&$a['vmUuid']!==$j['vmUuid'])throw new RuntimeException('Abort VM identity differs from its job.');
     if($action==='abort'&&($j['unreserved']??false)===true&&$j['state']==='ABANDONING')return unmLiveAbandonUnreserved($peer,$a);
     if($action==='status')return unmLiveStatus($j);
+    if($action==='media-ready'){$lock=unmLiveVmLock($j['vmUuid']);$j=unmLiveMediaSeal($j);return ['success'=>true,'mediaSealed'=>$j['mediaSealed']];}
     if($action==='abort'&&$j['role']==='destination'&&$j['state']==='RESERVING'){
         $lock=unmLiveVmLock($j['vmUuid']);$state=unmLiveVmState($j['vmUuid']);$prior=unmLiveNativeRecord(UNM_BOOT_DIR,$j['vmUuid']);if($state['state']!=='undefined'||!$state['qemuAbsent']||!unmLiveProvisioningAbortable($prior,$j))throw new RuntimeException('Cannot prove incomplete provisioning has no incoming execution authority.');unmLiveAuthority($j,'ABORTED',$j['diskPath']);$j['state']='ABORTED';$j['message']='Provisioning interrupted; source retained ownership, partial storage retained';unmLiveStoreJob($j);return ['success'=>true,'authority'=>'ABORTED','vm'=>$state];
     }
@@ -294,7 +319,7 @@ function unmLiveRemote(array $peer,array $a): array {
             if(!in_array($status['vm']['state'],['running','idle'],true)||unmNativeQemu($j['vmUuid'],$j['vmName'])!==$spec['qemu']||unmLiveXmlHash(unmLiveCommand(['virsh','dumpxml',$j['vmUuid'],'--migratable','--security-info']))!==unmLiveXmlHash($spec['liveXml']))throw new RuntimeException('Source VM changed after live migration admission.');
             foreach(unmLiveDisks($spec) as $disk)if(($disk['type']??'')==='zvol'&&unmLiveZvolInspect($disk['path'])!==($disk['volume']??null))throw new RuntimeException('Source ZFS volume identity/geometry changed after admission.');
         }
-        $status['nonce']=$a['nonce'];$status['tokenHash']=$j['tokenHash'];$status['spec']=['vmUuid'=>$j['vmUuid'],'diskTarget'=>$spec['diskTarget'],'format'=>$spec['format'],'diskBytes'=>$spec['diskBytes'],'disks'=>unmLiveDisks($spec),'liveHash'=>unmLiveXmlHash($spec['liveXml']),'firmware'=>unmLiveFirmwareEvidence($spec['firmware']??null)];return $status;
+        $status['nonce']=$a['nonce'];$status['tokenHash']=$j['tokenHash'];$status['spec']=['vmUuid'=>$j['vmUuid'],'diskTarget'=>$spec['diskTarget'],'format'=>$spec['format'],'diskBytes'=>$spec['diskBytes'],'disks'=>unmLiveDisks($spec),'liveHash'=>unmLiveXmlHash($spec['liveXml']),'firmware'=>unmLiveFirmwareEvidence($spec['firmware']??null),'options'=>$j['options']??null,'mediaEvidence'=>$spec['mediaEvidence']??[]];return $status;
     }
     if($j['role']!=='destination')throw new RuntimeException('Destination mutation required.');$commitTrace=[];$commitClock=hrtime(true);$lock=unmLiveVmLock($j['vmUuid']);$status=unmLiveStatus($j,!($action==='commit'&&unmLiveTrusted($j)));
     if($action==='commit'){
@@ -384,14 +409,15 @@ function unmLivePublicJobs(): array {
 function unmLiveNoJob(string $uuid,array $state): void {
     if($state['qemuAbsent'])return;$out=unmLiveCommand(['virsh','domjobinfo',$uuid]);if(!preg_match('/^Job type:\s+None\s*$/m',$out))throw new RuntimeException('A native libvirt job is still active; wait before reconciling.');
 }
-function unmLiveCreate(string $uuid,string $peerId): array {
+function unmLiveCreate(string $uuid,string $peerId,array $options=[]): array {
     $lock=unmTransportAdmissionLock();try{
         $vmLock=unmLiveVmLock(unmTransportUuid($uuid));
         foreach(unmLivePublicJobs() as $other)if(!in_array($other['state']??'', ['COMPLETE','ABORTED','CANCELLED','FAILED','PROBE_FINISHED'],true))throw new RuntimeException('Finish or reconcile the existing live migration first.');
-        $pre=unmLivePreview($uuid,$peerId);$id='live-'.bin2hex(random_bytes(12));$token=bin2hex(random_bytes(32));
+        $pre=unmLivePreview($uuid,$peerId,$options);$id='live-'.bin2hex(random_bytes(12));$token=bin2hex(random_bytes(32));
         $j=['schemaVersion'=>1,'id'=>$id,'vmUuid'=>$uuid,'vmName'=>$pre['vmName'],'role'=>'source','peerId'=>$peerId,'sourceHostId'=>unmHostId(),'destinationHostId'=>$pre['remote']['hostId'],'bootId'=>unmNativeBoot(),'expiresAt'=>time()+21600,'tokenHash'=>hash('sha256',$token),'runtime'=>unmLiveRuntime($id),'spec'=>$pre['spec'],'sourcePlatform'=>$pre['local'],'createdAt'=>gmdate('c'),'state'=>'QUEUED','message'=>'Waiting for the live migration worker'];
         $j['schemaVersion']=2;$j['nativeHandoverVersion']=1;$j['sshCipher']=unmSshCipher();
         $j['normalCompletionVersion']=1;
+        $j['liveOptionsVersion']=1;$j['options']=$pre['options'];$j['transferSeconds']=$pre['options']['timeoutSeconds'];$j['expiresAt']=time()+max(21600,2*$j['transferSeconds']+1800);
         unmLivePrivateDir($j['runtime']);file_put_contents($j['runtime'].'/token',$token);chmod($j['runtime'].'/token',0600);unmLiveStoreJob($j);
         flock($vmLock,LOCK_UN);fclose($vmLock);
         flock($lock,LOCK_UN);fclose($lock);$lock=null;
@@ -454,7 +480,17 @@ function unmLiveRunWorker(string $id): void {
     $peer=unmLivePeerForJob($j);$token=trim((string)file_get_contents($j['runtime'].'/token'));
     try{
         unmLiveRequireNativeWorker($j);
-        unmLiveUpdate($j,'PREFLIGHT','Freshly checking active CPU, machine, guest devices and destination');$pre=unmLivePreview($j['vmUuid'],$j['peerId']);$j['spec']=$pre['spec'];$j['sourcePlatform']=$pre['local'];
+        unmLiveUpdate($j,'PREFLIGHT','Freshly checking active CPU, machine, guest devices and destination');$pre=unmLivePreview($j['vmUuid'],$j['peerId'],$j['options']??[]);$j['spec']=$pre['spec'];$j['sourcePlatform']=$pre['local'];
+        if(($j['options']['isoAction']??'')==='eject'&&$j['spec']['media']){
+            foreach($j['spec']['media'] as $media){
+                if(is_file($j['runtime'].'/cancel'))throw new RuntimeException('Cancelled before ISO ejection.');
+                $j['mediaEjections'][$media['target']]=['state'=>'REQUESTED','source'=>$media['path'],'requestedAt'=>gmdate('c')];unmLiveStoreJob($j);unmLiveCommand(['sync','-f',unmLiveJobPath($id)]);
+                unmLiveCommand(['virsh','change-media',$j['vmUuid'],$media['target'],'--eject','--live','--config']);$j['mediaEjections'][$media['target']]['state']='COMPLETE';unmLiveStoreJob($j);
+                unmLiveLog($id,'User-selected ISO ejected from active and persistent source: '.$media['target'].'. No automatic reinsertion on failure.');
+            }
+            $pre=unmLivePreview($j['vmUuid'],$j['peerId'],$j['options']);$j['spec']=$pre['spec'];$j['sourcePlatform']=$pre['local'];
+        }
+        $j['sourcePlatform']['liveOptionsVersion']=1;$j['sourcePlatform']['liveOptions']=$j['options'];$j['sourcePlatform']['mediaEvidence']=$j['spec']['mediaEvidence'];
         unmLiveNormalRequirePeer($peer);
         $info=unmLiveCommand(['virsh','dominfo',$j['vmUuid']]);if(!preg_match('/^Autostart:\s+(enable|disable)\s*$/m',$info,$autostart))throw new RuntimeException('Cannot preserve the source autostart selection.');$j['sourceAutostart']=$autostart[1]==='enable';$j['sourcePlatform']['sourceAutostart']=$j['sourceAutostart'];
         if(unmLiveTrusted($j))$j['sourcePlatform']['sshCipher']=$j['sshCipher'];
@@ -464,6 +500,9 @@ function unmLiveRunWorker(string $id): void {
         unmLiveUpdate($j,'SOURCE_MOVING','Source native starts fenced; reserving an independent destination disk');
         $reserved=true;$r=unmLiveRpc($peer,'reserve',['jobId'=>$id,'token'=>$token,'liveXml'=>$j['spec']['liveXml'],'persistentXml'=>$j['spec']['persistentXml'],'sourcePlatform'=>$j['sourcePlatform']],60);
         foreach(['destinationXml','persistentXml','diskPath','disks'] as $key)$j[$key]=$r[$key];if(unmLiveTrusted($j)){$j['sourceBootId']=$j['bootId'];$j['destinationBootId']=unmTransportUuid($r['destinationBootId']);}$j['diskTarget']=$j['spec']['diskTarget'];unmLiveStoreJob($j);
+        $j['mediaPlan']=$r['mediaPlan'];unmLiveStoreJob($j);unmLiveMediaCopy($j,$peer,$j['mediaPlan']);
+        if(unmLiveMediaSource($j['spec'])!==$j['spec']['mediaEvidence'])throw new RuntimeException('Source ISO changed during staging.');
+        $mediaReady=unmLiveRpc($peer,'media-ready',['jobId'=>$id,'token'=>$token],120);if(($mediaReady['mediaSealed']??false)!==true)throw new RuntimeException('Destination media was not sealed.');
         unmLiveDataPrepare($j,$peer,$token);
         unmLiveUpdate($j,'SOURCE_MOVING','Measuring the encrypted link and guest RAM dirty rate');$j['bandwidthMiB']=round(unmLiveBandwidth($j,$peer,$token),2);$j['dirtyRateMiB']=unmLiveDirtyRate($j['vmUuid']);
         unmLiveLog($id,'Measured encrypted throughput '.$j['bandwidthMiB'].' MiB/s; RAM dirty rate '.($j['dirtyRateMiB']??'unknown').' MiB/s. Fourfold headroom is recommended; concurrent disk/network load also matters.');
@@ -488,7 +527,7 @@ function unmLiveRunWorker(string $id): void {
         while(true){
             foreach($pipes as $p){$text=stream_get_contents($p);if($text!=='')unmLiveLog($id,trim(str_replace("\r","\n",$text)));}
             $process=proc_get_status($migration);if(!$process['running']){$exit=$process['exitcode'];break;}
-            if((is_file($j['runtime'].'/cancel')||time()-$start>UNM_LIVE_TRANSFER_SECONDS)&&!$cancelSent){
+            if((is_file($j['runtime'].'/cancel')||time()-$start>unmLiveTransferSeconds($j))&&!$cancelSent){
                 if(unmNativeQemu($j['vmUuid'],$j['vmName'])!==$j['spec']['qemu'])throw new RuntimeException('Source QEMU changed while cancelling.');
                 unmLiveCommand(['virsh','domjobabort',$j['vmUuid']]);$cancelSent=true;unmLiveLog($id,'Cancellation requested through libvirt; waiting for rollback.');
             }
@@ -506,7 +545,7 @@ function unmLiveRunWorker(string $id): void {
         unmLiveTimingMark($handoverTrace,'pairedCommitAndRunningConfirmation',$handoverClock);unmLiveTimingStore($j,$handoverTrace);
         unmLiveUndefine($j['vmUuid'],$j['spec']['firmware']??null,$j['spec']['tpm']??null);unmLiveUpdate($j,'COMPLETE','Live handover complete; destination is becoming a normal VM and obsolete source cleanup follows automatically');
     }catch(Throwable $e){
-        unmLiveLog($id,'Failure: '.$e->getMessage());$rolledBack=false;
+        unmLiveLog($id,'Failure: '.$e->getMessage());if(!empty($j['mediaEjections']))unmLiveLog($id,'Source ISO ejection was requested. Review active and next-boot media before retrying; no automatic reinsertion occurs.');$rolledBack=false;
         if($armed&&!$retired&&$migration===null){
             try{
                 $s=unmLiveVmState($j['vmUuid']);

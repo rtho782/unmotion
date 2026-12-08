@@ -6,7 +6,7 @@ Author: Richard Skinner
 
 **Stable 0.5.2** can approve same-vendor newer-to-older physical generations when fresh checks validate the complete active CPU/nested contract. Cached suggestions are not authorization, and a newer host is not automatic compatibility proof. See [CPU-fix qualification](CPU-MASK-051-QUALIFICATION.md).
 
-Available in **[stable 0.5.2](https://github.com/rtho782/unmotion/releases/tag/0.5.2)** through [Community Apps/the stable installer](https://raw.githubusercontent.com/rtho782/unmotion/plugin-stable/unmotion.plg). Both feeds offer it until a future prerelease. Update both peers for live migration; older protocol-7 peers retain otherwise-supported ordinary workflows but may lack optional capabilities.
+Available in **[stable 0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3)** through [Community Apps/the stable installer](https://raw.githubusercontent.com/rtho782/unmotion/plugin-stable/unmotion.plg). Update both peers for live migration; older protocol-7 peers retain otherwise-supported ordinary workflows but may lack optional capabilities. Destination pinning is a separate choice in the [live move review](LIVE-MIGRATION-BETA.md#destination-cpu-placement-and-read-only-media).
 
 A shared active virtual CPU enables **live migration without powering the VM off**, apart from a brief handover pause. Fresh VM, machine, software, storage, device and ownership checks are also required. **Cold migration and Warm Move do not require a common CPU mode** because their handover occurs while powered off. They remain useful across generations and Intel/AMD hosts where the VM and guest are otherwise compatible; a vendor-specific custom CPU may need adjusting while the VM is off.
 

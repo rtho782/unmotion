@@ -1,6 +1,6 @@
 # Normal VM completion after a live move
 
-Author: Richard Skinner. Available in **[stable 0.5.2](https://github.com/rtho782/unmotion/releases/tag/0.5.2)** through Community Apps and both feeds, displayed as `2026.11.14.03-0.5.2`. This promotes the qualified beta6 logic unchanged apart from release metadata. The historical filename and beta6 artifact/test records below are retained; see [stable release scope and later physical-host measurements](RELEASE-0.5.2.md).
+Author: Richard Skinner. Available in **[stable 0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3)** through Community Apps and both feeds. The beta6 artifact/test records below are historical. See [0.5.3 qualification](QUALIFICATION-0.5.3.md) and [earlier physical-host measurements](RELEASE-0.5.2.md).
 
 ## User workflow
 

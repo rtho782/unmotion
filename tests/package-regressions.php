@@ -45,6 +45,10 @@ packageCheck((string)$download->URL === "https://github.com/rtho782/unmotion/rel
 packageCheck((string)$download->SHA256 === hash_file('sha256', $package), 'SHA-256 matches exact archive');
 packageCheck(!isset($download->INLINE) && !isset($download->MD5), 'No embedded payload or MD5-only integrity');
 packageCheck(!preg_match('/base64|ENTITY payload|Embedded package|\.txz\.b64/', $source), 'No hidden archive/decode or obsolete payload references');
+$modeProcess=proc_open(['tar','-tvf',$package],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$modePipes);
+$modeListing=stream_get_contents($modePipes[1]);$modeError=stream_get_contents($modePipes[2]);fclose($modePipes[1]);fclose($modePipes[2]);
+packageCheck(proc_close($modeProcess)===0,'Complete package mode inventory: '.$modeError);
+foreach(explode("\n",trim($modeListing)) as $entry)packageCheck(preg_match('/\A(?:drwxr-xr-x|-rw-r--r--|-rwxr-xr-x) /',$entry)===1,'No exported writable/special package entry: '.$entry);
 packageCheck(trim((string)$xml->FILE[2]->INLINE) === '/etc/rc.d/rc.unmotion restart || exit 1', 'Restart failure is reported after package installation');
 packageCheck((string)$xml->FILE[3]['Method'] === 'remove', 'Cleanup runs only on uninstall');
 packageCheck(str_contains((string)$xml->FILE[3]->INLINE,'/etc/rc.d/rc.unmotion stop || exit 1')&&str_contains((string)$xml->FILE[3]->INLINE,'/usr/local/sbin/unmotion-cleanup || exit 1'),'Unsafe stop/cleanup aborts removal');

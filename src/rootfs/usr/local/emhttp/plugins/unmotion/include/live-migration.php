@@ -7,8 +7,13 @@ require_once __DIR__.'/live-rpc.php';
 const UNM_LIVE_SCHEMA=1;
 const UNM_LIVE_TRANSFER_SECONDS=1800;
 const UNM_LIVE_TRANSPORT_GRACE_SECONDS=120;
+function unmLiveTransferSeconds(array $job): int {
+    $seconds=$job['transferSeconds']??UNM_LIVE_TRANSFER_SECONDS;
+    if(!is_int($seconds)||$seconds<300||$seconds>86400)throw new RuntimeException('Invalid recorded live migration deadline.');return $seconds;
+}
 require_once __DIR__.'/live-native-stream.php';
 require_once __DIR__.'/live-trusted-native.php';
+require_once __DIR__.'/live-options.php';
 function unmLiveId(string $id): string {if(!preg_match('/\Alive-[a-f0-9]{24}\z/D',$id))throw new InvalidArgumentException('Invalid live migration identity.');return $id;}
 function unmLiveRoot(): string {return UNM_BOOT_DIR.'/live-migration';}
 function unmLiveRuntime(string $id): string {return '/run/unmotion/live/'.unmLiveId($id);}
@@ -90,7 +95,7 @@ function unmLiveObserveReceived(string $runtime,string $channel,int $bytes): boo
  * Bound total channel lifetime, not its idle time; authority is checked separately
  * on every pump iteration. Allow only cleanup grace beyond the worker's limit.
  */
-function unmLiveDataWithinWindow(int $openedAt,int $now): bool {
-    return $now>=$openedAt&&$now-$openedAt<=UNM_LIVE_TRANSFER_SECONDS+UNM_LIVE_TRANSPORT_GRACE_SECONDS;
+function unmLiveDataWithinWindow(int $openedAt,int $now,?array $job=null): bool {
+    return $now>=$openedAt&&$now-$openedAt<=unmLiveTransferSeconds($job??[])+UNM_LIVE_TRANSPORT_GRACE_SECONDS;
 }
 function unmLiveRelay(string $id,string $channel): void {unmLiveNativeRelay($id,$channel);}

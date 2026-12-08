@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REL="$ROOT/release/0.3.0-beta7"
-EXPECTED_VERSION="${1:-0.5.2-beta6}"
+EXPECTED_VERSION="${1:-$(tr -d '\r\n' < "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/VERSION")}"
 GO="${UNM_GO:-go}"
 command -v "$GO" >/dev/null || { echo 'Go is required for native transport verification.' >&2; exit 1; }
 (cd "$ROOT/native/live-stream" && GOTOOLCHAIN=local CGO_ENABLED=0 "$GO" test ./...)
@@ -59,6 +59,9 @@ if command -v php >/dev/null; then
   php "$ROOT/tests/live-rpc-regressions.php"
   php "$ROOT/tests/live-fence-regressions.php"
   php "$ROOT/tests/live-preflight-regressions.php"
+  php "$ROOT/tests/live-options-regressions.php"
+php "$ROOT/tests/live-ejection-regressions.php"
+  php "$ROOT/tests/live-media-regressions.php"
   php "$ROOT/tests/live-beta7-regressions.php"
   php "$ROOT/tests/live-beta8-regressions.php"
   php "$ROOT/tests/live-io-regressions.php"

@@ -103,7 +103,8 @@ function unmLiveCleanupOwnerProof(array $j): array {
 function unmLiveCleanupLocalGuard(array $j): array {
     unmLiveFenceProof();$r=unmLiveNativeRecord(UNM_BOOT_DIR,$j['vmUuid']);$s=unmLiveVmState($j['vmUuid']);unmLiveCleanupRoleGuard($j,$r,$s);
     if(unmNativeRecordForVm(UNM_BOOT_DIR,$j['vmUuid'])!==null||unmActiveVmJob($j['vmUuid'],unmJobs())!==null)throw new RuntimeException('Recovery or another ordinary job owns this VM.');
-    foreach(['seeds/*/seed.json','replications/*/policy.json'] as $glob)foreach(glob(UNM_BOOT_DIR.'/'.$glob)?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid'])throw new RuntimeException('Retained preparations/replication must be settled before live-copy cleanup.');
+    foreach(glob(UNM_BOOT_DIR.'/seeds/*/seed.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid'])throw new RuntimeException('Retained preparations must be settled before live-copy cleanup.');
+    foreach(glob(UNM_BOOT_DIR.'/replications/*/policy.json')?:[] as $path)if((unmLoadJson($path)['vmUuid']??'')===$j['vmUuid']){$policy=unmReplicationPolicy(basename(dirname($path)));unmLiveReplicationPolicyGuard($policy,unmCleanupRead(unmRetirementPath($policy['id'])));}
     foreach(unmLivePublicJobs() as $other)if(($other['vmUuid']??'')===$j['vmUuid']&&!unmLiveCleanupTerminal((string)$other['state']))throw new RuntimeException('Another live handover is unresolved.');
     unmLiveAssertWorkerGone($j['id']);return $r;
 }

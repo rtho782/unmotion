@@ -40,7 +40,7 @@ function unmLiveProgressRun(string $id): void {
     $j=unmLiveJob($id);if($j['role']!=='source'||$j['bootId']!==unmNativeBoot())throw new RuntimeException('Invalid progress sampler binding.');
     $parent=unmProcessRecordedWorker(dirname(unmLiveJobPath($id)).'/process.json','/usr/local/sbin/unmotion-live-worker',[$id]);
     if($parent===null)throw new RuntimeException('The exact migration worker is not active.');
-    $end=microtime(true)+UNM_LIVE_TRANSFER_SECONDS+UNM_LIVE_TRANSPORT_GRACE_SECONDS;
+    $end=microtime(true)+unmLiveTransferSeconds($j)+UNM_LIVE_TRANSPORT_GRACE_SECONDS;
     while(microtime(true)<$end&&unmProcessIdentityMatches($parent)&&unmLiveAlive($j)){
         unmLiveProgressObserve($j);
         for($i=0;$i<12;$i++){usleep(250000);if(!unmProcessIdentityMatches($parent)||!unmLiveAlive($j))return;}

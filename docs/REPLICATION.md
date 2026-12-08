@@ -88,7 +88,7 @@ These controls use recovery protocol 1 over protocol 7. Native pre-start fencing
 
 ## Ending replication
 
-This workflow is available in **stable 0.5.2** and on both feeds. Both hosts need optional `retirementVersion: 1` on protocol 7. An older/offline peer blocks retirement without authorizing storage cleanup. The earlier `#ending-replication-beta` anchor is retained below for existing links.
+Both hosts need optional `retirementVersion: 1` on protocol 7. An older/offline peer blocks retirement without authorizing storage cleanup. In 0.5.3, a provably ended cycle no longer blocks live migration or its source cleanup; active, merely paused or unresolved cycles still do. The earlier `#ending-replication-beta` anchor is retained below for existing links.
 
 <a id="ending-replication-beta"></a>
 

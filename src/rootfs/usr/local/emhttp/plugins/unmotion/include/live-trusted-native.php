@@ -11,6 +11,11 @@ function unmLiveTrustedRollbackPossible(array $state,?array $current,array $orig
     return !$state['qemuAbsent']&&in_array($state['state'],['running','idle'],true)&&$current!==null&&$current===$original;
 }
 function unmLiveValidateJobMode(array $j): void {
+    if(isset($j['liveOptionsVersion'])){
+        if($j['liveOptionsVersion']!==1||!is_array($j['options']??null)||unmLiveOptions($j['options'])!==$j['options']||unmLiveTransferSeconds($j)!==$j['options']['timeoutSeconds'])throw new RuntimeException('Corrupt live CPU/media/deadline contract.');
+        if(($j['role']??'')==='destination'&&(!is_array($j['mediaPlan']??null)||!is_bool($j['mediaSealed']??null)))throw new RuntimeException('Corrupt live ISO admission.');
+        if(($j['role']??'')==='destination')unmLiveMediaJobPlan($j);
+    }
     if(array_key_exists('normalCompletionVersion',$j)&&$j['normalCompletionVersion']!==1)throw new RuntimeException('Unknown normal-completion contract; do not guess its cleanup policy.');
     $schema=$j['schemaVersion']??null;
     if($schema===1&&!array_key_exists('nativeHandoverVersion',$j))return;

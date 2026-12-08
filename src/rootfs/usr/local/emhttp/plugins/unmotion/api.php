@@ -32,9 +32,9 @@ try {
     switch ($action) {
         case 'status': reply(['success'=>true,'version'=>UNM_VERSION,'protocol'=>UNM_PROTOCOL,'hostId'=>unmHostId(),'hostname'=>gethostname()]);
         case 'livePreview':
-            requirePostMutation();reply(unmLiveReadiness((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??'')));
+            requirePostMutation();reply(unmLiveReadiness((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??''),unmLiveOptionsPost($_POST)));
         case 'liveStart':
-            requirePostMutation();reply(['success'=>true,'job'=>unmLiveCreate((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??''))]);
+            requirePostMutation();reply(['success'=>true,'job'=>unmLiveCreate((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??''),unmLiveOptionsPost($_POST))]);
         case 'liveJobs': reply(['success'=>true,'jobs'=>unmLivePublicJobs()]);
         case 'liveFinish': requirePostMutation();unmLiveNormalQueue(unmLiveId((string)($_POST['id']??'')));reply(['success'=>true,'message'=>'Completion retry queued; no VM restart is required.']);
         case 'liveCleanupPreview': requirePostMutation();reply(unmLiveCleanupPreview(unmLiveId((string)($_POST['id']??''))));

@@ -2,7 +2,7 @@
 
 Author: Richard Skinner
 
-Available in [stable 0.5.2](https://github.com/rtho782/unmotion/releases/tag/0.5.2) through Community Apps and both feeds. The historical filename preserves documentation links; see [release scope and qualification](RELEASE-0.5.2.md).
+Available in [stable 0.5.3](https://github.com/rtho782/unmotion/releases/tag/0.5.3) through Community Apps and both feeds. See [0.5.3 qualification](QUALIFICATION-0.5.3.md).
 
 New successful live jobs automatically reclaim exact obsolete source data after sessions close. The destination remains a normal VM without reboot/manual hand-back and its fresh normal-owner proof can endorse cleanup. Failed/cancelled/unresolved copies are not automatically discarded; blocked cleanup needs review/retry. Already-absent temporary TPM/NVRAM is recorded as absent, never permission to delete a replacement. Small fences/history remain; unknown legacy identities and recovery-managed authority still block deletion. See [normal-completion instructions/results](NORMAL-LIVE-COMPLETION-BETA6.md).
 

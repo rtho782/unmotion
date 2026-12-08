@@ -21,13 +21,14 @@ denied(str_replace('</devices>','<tpm model="tpm-tis"/></devices>',$uefi),'UEFI 
 unmLiveFirmwareDestination(null,null);check(true,'BIOS requires no firmware metadata');
 try{unmLiveFirmwareDestination($fw,null);}catch(Throwable){check(true,'UEFI missing source evidence rejected');}
 denied(str_replace('</domain>','<memoryBacking><hugepages/></memoryBacking></domain>',$xml),'huge pages excluded');
-denied(str_replace('</domain>','<cputune/></domain>',$xml),'host pinning excluded');
+check(!unmLiveInspectXml(str_replace('</domain>','<cputune/></domain>',$xml))['tuning']['pinned'],'empty CPU tuning is not a pinning restriction');
 foreach(['<numa/>','<cache mode="passthrough"/>','<maxphysaddr mode="passthrough"/>','<feature policy="require" name="invtsc"/>'] as $extra)denied(str_replace('</cpu>',$extra.'</cpu>',$xml),'non-migratable CPU option');
 foreach(['pc-9.2','q35','microvm','pc-i440fx-unknown'] as $machine)denied(str_replace('pc-q35-9.2',$machine,$xml),'exact supported machine required');
 denied(str_replace('x86_64','aarch64',$xml),'architecture excluded');
 foreach(['<readonly/>','<shareable/>','<backingStore><source file="/etc/shadow"/></backingStore>','<mirror/>'] as $extra)denied(str_replace('</disk>',$extra.'</disk>',$xml),'dependent/shared disk excluded');
 denied(str_replace('/mnt/cache/domains','/mnt/user/domains',$xml),'user share not direct pool');
-denied(str_replace('cache="none"','cache="writeback"',$xml),'unsafe writeback blocked');
+check(unmLiveInspectXml(str_replace('cache="none"','cache="writeback"',$xml))['disks']===$s['disks'],'writeback is eligible for native full-copy validation');
+denied(str_replace('cache="none"','cache="unsafe"',$xml),'flush-ignoring unsafe cache remains blocked');
 denied(str_replace('</devices>','<disk device="cdrom"/></devices>',$xml),'ISO/CD-ROM excluded');
 denied(str_replace('<interface type="bridge">','<interface type="network">',$xml),'nonbridge NIC excluded');
 denied(str_replace('</interface>','<vlan><tag id="10"/></vlan></interface>',$xml),'host VLAN excluded');

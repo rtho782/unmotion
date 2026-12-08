@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-const UNM_VERSION = '0.5.2';
+const UNM_VERSION = '0.5.3';
 require_once __DIR__.'/ssh-keys.php';
 require_once __DIR__.'/ssh-cipher.php';
 require_once __DIR__.'/pairing-trust.php';
@@ -111,6 +111,7 @@ function unmBaseDefaults(): array {
         'debug_logging' => false,
         'ssh_cipher' => 'aes128-gcm@openssh.com',
         'trusted_native_live' => false,
+        'live_timeout_minutes' => 30,
         'config_schema' => 5,
     ];
 }
@@ -292,6 +293,7 @@ function unmSaveConfig(array $input): array {
     if (!in_array($cfg['dedup'], ['off', 'on', 'verify'], true)) throw new InvalidArgumentException('Invalid dedup setting.');
     if (!in_array($cfg['compression'], ['inherit', 'off', 'lz4', 'zstd', 'zstd-fast', 'gzip'], true)) throw new InvalidArgumentException('Invalid compression setting.');
     unmSshCipher($cfg);
+    if($cfg['live_timeout_minutes']<5||$cfg['live_timeout_minutes']>1440)throw new InvalidArgumentException('Live migration deadline must be 5..1440 minutes.');
     if (!in_array($cfg['source_cleanup_default'], ['unregister', 'retain', 'delete'], true)) throw new InvalidArgumentException('Invalid source-cleanup default.');
     $cfg['shutdown_timeout'] = max(30, min(3600, (int)$cfg['shutdown_timeout']));
     $cfg['warm_bandwidth_mib'] = max(0, min(10240, (int)$cfg['warm_bandwidth_mib']));
@@ -858,7 +860,7 @@ function unmCapabilities(): array {
     $toolNames=['virsh','zfs','zpool','qemu-img','rsync','tar','ssh','pv'];
     return ['protocolVersion'=>UNM_PROTOCOL,'protocolMinVersion'=>UNM_PROTOCOL_MIN,'protocolMaxVersion'=>UNM_PROTOCOL_MAX,'supportedProtocolVersions'=>range(UNM_PROTOCOL_MIN,UNM_PROTOCOL_MAX),'replicationProtocolVersion'=>UNM_REPLICATION_PROTOCOL,'recoveryProtocolVersion'=>UNM_RECOVERY_PROTOCOL,'pluginVersion'=>UNM_VERSION,'hostId'=>unmHostId(),'hostname'=>gethostname()?:'unknown','ssh'=>unmSshStatus(),
         'storage'=>['imageDirectory'=>$cfg['image_dir'],'zvolDataset'=>$cfg['zvol_dataset'],'isoDirectory'=>$cfg['iso_dir'],'dedup'=>$cfg['dedup'],'compression'=>$cfg['compression'],'imageZfsDataset'=>$imageDataset,'imageZfsContainingDataset'=>$imageContaining,'isoZfsContainingDataset'=>$isoContaining,'zfsVersions'=>unmZfsVersions()],
-        'resources'=>unmHostResources(),'inventoryViewVersion'=>1,'cpuCompatibilityVersion'=>2,'liveMigrationVersion'=>4,'liveDataTransportVersion'=>unmLiveNativeDataVersion(),'nativeLiveVersion'=>1,'liveNormalVersion'=>1,'nativeLiveTrust'=>($cfg['trusted_native_live']??false)===true,'liveOrdinaryVersion'=>1,'liveCleanupVersion'=>1,'retirementVersion'=>1,'seedCleanupVersion'=>1,'replicationIncarnationVersion'=>1,'zvolPathVersion'=>1,
+        'resources'=>unmHostResources(),'inventoryViewVersion'=>1,'cpuCompatibilityVersion'=>2,'liveMigrationVersion'=>4,'liveDataTransportVersion'=>unmLiveNativeDataVersion(),'nativeLiveVersion'=>1,'liveNormalVersion'=>1,'liveOptionsVersion'=>1,'nativeLiveTrust'=>($cfg['trusted_native_live']??false)===true,'liveOrdinaryVersion'=>1,'liveCleanupVersion'=>1,'retirementVersion'=>1,'seedCleanupVersion'=>1,'replicationIncarnationVersion'=>1,'zvolPathVersion'=>1,
         'features'=>['restrictedSshTransport'=>true,'verifiedHostKeyPairing'=>true,'parallelWarmCutover'=>is_executable('/usr/local/sbin/unmotion-start-destination'),'firmwareMapping'=>true,'customNvramReplication'=>true,'customNvramMigration'=>true,'zfs'=>$zfsAvailable,'zvol'=>$zvolReady,'zvolToImage'=>unmTool('qemu-img')&&unmTool('rsync'),'fileImages'=>unmTool('rsync'),'dedicatedDatasetImages'=>$zfsAvailable,'localClone'=>true,'ubuntuGuestCustomization'=>true,'warmMove'=>true,'warmZfsIncremental'=>$zfsAvailable,'warmRsyncSeed'=>unmTool('rsync'),'qemuGuestAgentQuiesce'=>true,'peerHealth'=>true,'tpm'=>unmTool('swtpm')||is_dir('/etc/libvirt/qemu/swtpm')||is_dir('/var/lib/libvirt/swtpm'),'isoCopy'=>unmTool('rsync'),'discovery'=>unmTool('avahi-browse'),'pciPassthroughMigration'=>false,'usbPassthroughPolicy'=>true,'liveUsbInventory'=>true,'jobCancellation'=>true,'resourceResize'=>true,'cpuPinningValidation'=>true,'streamingProgress'=>true,'delayedSourceCleanup'=>true,'destinationConflictHandling'=>true,'scheduledReplication'=>true,'replicationProtocolVersion'=>UNM_REPLICATION_PROTOCOL,'replicationRetention'=>true,'replicaInventory'=>true,'recoveryControlPlane'=>true,'managedAutostart'=>true,'gracefulHoldoff'=>true,'evidenceProbe'=>true,'recoveryActivation'=>true,'checkpointRetry'=>true,'activationRemoval'=>true,'coldFailbackPreflight'=>true,'witnessVote'=>false,'automaticFailover'=>false],
         'checks'=>$checks,'tools'=>array_combine($toolNames,array_map('unmTool',$toolNames)),'firmwareSettings'=>['ovmfPciMmio64'=>true]];
 }
