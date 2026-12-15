@@ -2,14 +2,16 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name "unmotion">
 <!ENTITY author "Richard Skinner">
-<!ENTITY version "2026.12.08.01-0.5.4">
+<!ENTITY version "2026.12.15.01-0.5.5">
 <!ENTITY launch "UnMotion">
 <!ENTITY plgdir "/boot/config/plugins/&name;">
-<!ENTITY package "&plgdir;/packages/unmotion-0.5.4_stable-noarch-1.txz">
+<!ENTITY package "&plgdir;/packages/unmotion-0.5.5_stable-noarch-1.txz">
 ]>
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="https://raw.githubusercontent.com/rtho782/unmotion/plugin-stable/unmotion.plg" launch="&launch;" min="7.3.2" icon="exchange" support="https://github.com/rtho782/unmotion/issues">
 <CHANGES>
-### unMotion 0.5.4
+### unMotion 0.5.5
+- Store changing replication checkpoints and inventories in appdata/unmotion. Back up this folder together with flash. An unrelated existing folder blocks setup; never downgrade across the storage change.
+- Reduce flash writes from transfer progress, logs and unchanged settings. Configuration, start fencing and recovery authority remain on flash.
 - Preserve the standard internal qemu-vdagent clipboard channel, without importing external host endpoints.
 - Accept verified /mnt/user source disks already open directly by the running QEMU. Destination disks still use direct pool paths; ambiguous aliases are rejected and cleanup never deletes by the share path.
 - Native full-copy live migration permits explicit writeback caching without adding --unsafe or disabling guest flushes.
@@ -30,7 +32,7 @@
 - Display disk-copy and RAM pre-copy/convergence statistics separately; retransmitted bytes are not an overall completion percentage or a promised ETA.
 - Review live readiness even when a VM is ineligible. Show independent CPU, TPM, storage, device and network blockers; submission stays disabled until fresh preflight passes, and Start rechecks both hosts.
 - Record source-side replica point counts from acknowledged destination inventory, including retention pruning, without treating display evidence as recovery authority.
-- Preserve protocol 7. Live capability 4 requires matching 0.5.4 peers and native-data capability 1; retained-copy cleanup separately requires liveCleanupVersion 1. Ordinary supported Cold/Warm Move, clone, replication and retirement workflows retain their capability gates.
+- Preserve protocol 7. Live capability 4 requires matching 0.5.5 peers and native-data capability 1; retained-copy cleanup separately requires liveCleanupVersion 1. Ordinary supported Cold/Warm Move, clone, replication and retirement workflows retain their capability gates.
 - Preserve CPU defaults, reviewed BIOS/UEFI firmware, nested Intel validation, paused receivers, durable ownership and explicit reconciliation. AMD nested live migration, passthrough and automatic failover remain excluded. Recovery arming after normal completion follows the separate recovery prerequisites.
 - New successful live moves automatically remove verified obsolete source disks, NVRAM and TPM after sessions close. Failed/unresolved copies and blocked cleanup retain their data. No shared-storage service is introduced.
 - Requires Unraid 7.3.2 or later. Package downloads are SHA-256 pinned; the verified current TXZ is retained for offline boots. Author: Richard Skinner.
@@ -360,6 +362,128 @@ function unmProcessEarlyBootRestore(): bool {
     foreach(glob('/proc/[0-9]*/stat')?:[] as $path){$process=unmProcessSnapshot((int)basename(dirname($path)));if($process!==null)$processes[]=$process;}
     return unmProcessEarlyBootEvidence($ancestors,$processes,false);
 }
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Richard Skinner
+// Also embedded as readable pre-install PHP. No installed version is required.
+
+final class UnmAppdataLocation {
+    public const DISPLAY = '/mnt/user/appdata/unmotion';
+    public function __construct(
+        public readonly string $boot = '/boot/config/plugins/unmotion',
+        private readonly string $mount = '/mnt',
+        private readonly string $ini = '/var/local/emhttp/var.ini',
+        private readonly string $mountinfo = '/proc/self/mountinfo'
+    ) {}
+
+    /** Null means the array has not started. Never create /mnt/user on rootfs. */
+    public function share(): ?string {
+        $vars = @parse_ini_file($this->ini, false, INI_SCANNER_RAW) ?: [];
+        $state = strtoupper((string)($vars['mdState'] ?? $vars['MD_STATE'] ?? ''));
+        if (!in_array($state, ['STARTED', 'STARTED,READY'], true)) return null;
+        $user = $this->mount.'/user';
+        $mounts = $this->mounts();
+        if (($mounts[$user] ?? '') !== 'fuse.shfs' || realpath($user) !== $user)
+            throw new RuntimeException('Unraid user shares are unavailable. Enable user shares and check '.self::DISPLAY.'.');
+        $share = $user.'/appdata';
+        if (is_link($share)) {
+            // Only the Unraid "exclusive share" layout may bypass shfs.
+            $target = realpath($share);
+            if (!$target || !$this->physicalShare($target, $mounts) || readlink($share) !== $target)
+                throw new RuntimeException('Unsupported appdata share link. Check '.self::DISPLAY.'.');
+        } elseif (file_exists($share) && (!is_dir($share) || realpath($share) !== $share)) {
+            throw new RuntimeException('The Unraid appdata share is not a directory.');
+        }
+        return $share;
+    }
+
+    private function mounts(): array {
+        $out = [];
+        foreach (@file($this->mountinfo, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+            $sides = explode(' - ', $line, 2);
+            $path = explode(' ', $sides[0])[4] ?? '';
+            if (isset($sides[1]) && str_starts_with($path, $this->mount.'/'))
+                $out[$path] = explode(' ', $sides[1])[0];
+        }
+        return $out;
+    }
+
+    private function physicalShare(string $dir, array $mounts): bool {
+        $volume = dirname($dir);
+        return dirname($volume) === $this->mount && basename($dir) === 'appdata'
+            && !in_array(basename($volume), ['user','user0','disks','remotes','addons'], true)
+            && in_array($mounts[$dir] ?? $mounts[$volume] ?? '', ['zfs','btrfs','xfs','ext4','reiserfs'], true)
+            && realpath($dir) === $dir;
+    }
+
+    /** shfs chooses placement on creation. All journal I/O thereafter uses one
+     * real filesystem, including the directory fsync following atomic rename. */
+    public function backing(string $share, ?string $volume = null): ?string {
+        clearstatcache(true);
+        $visible = $share.'/unmotion';
+        $mounts = $this->mounts();
+        $found = [];
+        foreach ($mounts as $mount => $fs) {
+            $dir = dirname($mount) === $this->mount ? $mount.'/appdata' : $mount;
+            if ($volume !== null && $dir !== $this->mount.'/'.$volume.'/appdata') continue;
+            if (!$this->physicalShare($dir, $mounts)) continue;
+            $path = $dir.'/unmotion';
+            if (file_exists($path) || is_link($path)) $found[$path] = true;
+        }
+        if (!$found && !file_exists($visible) && !is_link($visible)) return null;
+        $path = array_key_first($found);
+        if (count($found) !== 1 || !is_dir($visible) || is_link($visible) ||
+            !is_dir($path) || realpath($path) !== $path || (is_link($share) && realpath($visible) !== $path))
+            throw new RuntimeException(self::DISPLAY.' is redirected, unavailable, or split across disks. Keep this folder on one mounted local volume.');
+        foreach ($mounts as $point => $fs) {
+            if (str_starts_with($point, $path.'/') || ($point === $path && !in_array($fs, ['zfs','btrfs','xfs','ext4'], true)))
+                throw new RuntimeException('Unexpected mount inside '.self::DISPLAY.'.');
+        }
+        return $path;
+    }
+
+    public function binding(): ?array {
+        $path = $this->boot.'/appdata.json';
+        if (!file_exists($path) && !is_link($path)) return null;
+        $binding = !is_link($path) && is_file($path) ? json_decode((string)@file_get_contents($path), true) : null;
+        $host = trim((string)@file_get_contents($this->boot.'/host_id'));
+        if (($binding['version'] ?? null) !== 1 || !preg_match('/\A[a-f0-9-]{32,36}\z/iD', $host)
+            || !preg_match('/\A[A-Za-z0-9][A-Za-z0-9_.-]*\z/D', (string)($binding['volume'] ?? ''))
+            || ($binding['hostId'] ?? null) !== $host || !preg_match('/\A[a-f0-9]{64}\z/D', (string)($binding['key'] ?? '')))
+            throw new RuntimeException('Invalid unMotion appdata binding. Restore the matching flash configuration and appdata backup.');
+        return $binding;
+    }
+
+    public static function owner(array $binding): string {
+        return hash_hmac('sha256', 'unmotion-appdata-v1:'.$binding['hostId'].':'.$binding['volume'], $binding['key']);
+    }
+
+    /** Never claim an existing path based on its name, contents, or emptiness. */
+    public function check(bool $scanAll = true, ?string &$onlineShare = null): ?string {
+        $onlineShare = $share = $this->share();
+        if ($share === null) return null;
+        $binding = $this->binding();
+        // Do not probe sleeping array disks on every scheduler tick.
+        $path = $this->backing($share, $scanAll ? null : ($binding['volume'] ?? null));
+        if ($path === null) {
+            if ($binding !== null) throw new RuntimeException(self::DISPLAY.' is missing. Restore the matching appdata backup; an empty replacement is not safe.');
+            foreach (['/replications/*/state.json','/replicas/*/*/manifest.json'] as $pattern) {
+                foreach (glob($this->boot.$pattern) ?: [] as $file) {
+                    $entry = json_decode((string)@file_get_contents($file), true);
+                    if (!is_array($entry) || isset($entry['appdataVersion']) || isset($entry['journalId']))
+                        throw new RuntimeException('Missing unMotion appdata binding or invalid checkpoint. Restore matching flash and appdata backups.');
+                }
+            }
+            return null;
+        }
+        $marker = $path.'/.unmotion-owner';
+        if ($binding === null || $binding['volume'] !== basename(dirname($path, 2))
+            || !is_file($marker) || is_link($marker) || stat($marker)['nlink'] !== 1 || fileowner($path) !== posix_geteuid()
+            || (fileperms($path) & 0077) !== 0 || fileowner($marker) !== posix_geteuid() || (fileperms($marker) & 0077) !== 0
+            || !hash_equals(self::owner($binding)."\n", (string)@file_get_contents($marker)))
+            throw new RuntimeException(self::DISPLAY.' already exists and cannot be verified as this installation’s private folder. Nothing was overwritten. Check the folder and move it aside if unrelated, or restore the matching flash and appdata backups.');
+        return $path;
+    }
+}
 
 function unmProcessTargetFenceFiles(): array { return [
 '/etc/libvirt/hooks/qemu.d/50-unmotion-recovery'=>'4fb76f687951e71cdffdc9caefa3f926d02f2aa4c62cda3426756d5567abd1ee',
@@ -375,11 +499,27 @@ function unmProcessTargetFenceFiles(): array { return [
 
 function unmProcessTargetFenceTransitions(): array { return array (
 ); }
-try { unmProcessPreinstall(); } catch (Throwable $error) { echo 'unMotion update blocked: '.$error->getMessage()."\n"; exit(1); }
+$checkingFolder = true;
+try {
+    (new UnmAppdataLocation())->check();
+    $checkingFolder = false;
+    unmProcessPreinstall();
+} catch (Throwable $error) {
+    echo 'unMotion update blocked: '.$error->getMessage()."\n";
+    // A first install has no unMotion helper yet. Use Unraid's own alert
+    // when the Plugins console only displays a generic PHP exit status.
+    $notify = '/usr/local/emhttp/webGui/scripts/notify';
+    if ($checkingFolder && is_executable($notify) && is_executable('/usr/bin/timeout')) {
+        $process = @proc_open(['/usr/bin/timeout','15',$notify,'-e','unMotion','-s','unMotion appdata setup blocked',
+            '-d',$error->getMessage(),'-i','alert'], [0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']], $pipes);
+        if (is_resource($process)) proc_close($process);
+    }
+    exit(1);
+}
 ]]></INLINE></FILE>
 <FILE Name="&package;" Run="/sbin/upgradepkg --install-new" Mode="0600">
-<URL>https://github.com/rtho782/unmotion/releases/download/0.5.4/unmotion-0.5.4_stable-noarch-1.txz</URL>
-<SHA256>4967e1532cefb7a50fa36097deafd2ca65b8a4bc5940e772ea57f97764079f73</SHA256>
+<URL>https://github.com/rtho782/unmotion/releases/download/0.5.5/unmotion-0.5.5_stable-noarch-1.txz</URL>
+<SHA256>efc32a9b12c1c894c38225b666ab32fb84fbaab83f08a9592361ef5b8b3351b3</SHA256>
 </FILE>
 <FILE Run="/bin/bash"><INLINE>
 /etc/rc.d/rc.unmotion restart || exit 1
