@@ -31,7 +31,7 @@ min(24, floor(24 hours / RPO))
 
 The scheduler uses integer UTC epochs. It advances to the newest due slot after downtime and performs one run instead of creating a catch-up burst. A pending generation is always resumed before a new generation can be created. Lock contention is a delay, not a failed recovery point.
 
-Policy configuration is durable under `/boot/config/plugins/unmotion/replications/`. Frequent progress belongs under `/var/lib/unmotion/replications/` so a five-minute RPO does not continually write the USB boot device. Source snapshot properties and GUIDs provide another durable record of the acknowledged base and an interrupted pending generation.
+Policy configuration stays under `/boot/config/plugins/unmotion/replications/`. The source checkpoint and incoming replica manifest live in [appdata/unmotion](APPDATA.md) on their respective hosts, with fixed locators on flash. The first write converts an existing checkpoint. Pause replication and back up both locations together. Progress lives in RAM. Source snapshot properties and GUIDs provide another durable record of the acknowledged base and any interrupted generation.
 
 ## Crash-safe generation transaction
 

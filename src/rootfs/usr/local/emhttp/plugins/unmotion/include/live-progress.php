@@ -25,7 +25,7 @@ function unmLiveProgressStart(array $j): ?array {
     $p=null;$identity=null;
     try{
         $script='/usr/local/sbin/unmotion-live-progress';
-        $p=proc_open([$script,$j['id']],[0=>['file','/dev/null','r'],1=>['file',dirname(unmLiveJobPath($j['id'])).'/progress.log','a'],2=>['file',dirname(unmLiveJobPath($j['id'])).'/progress.log','a']],$pipes);
+        $p=proc_open([$script,$j['id']],[0=>['file','/dev/null','r'],1=>['file',unmTaskLog('live',$j['id'],'progress.log'),'a'],2=>['file',unmTaskLog('live',$j['id'],'progress.log'),'a']],$pipes);
         if(!is_resource($p))throw new RuntimeException('Cannot launch progress sampler.');$pid=proc_get_status($p)['pid'];
         for($i=0;$i<100;$i++){$identity=unmProcessSnapshot($pid);if($identity&&unmProcessCommandMatches($identity,$script,[$j['id']]))break;$identity=null;usleep(1000);}
         if($identity===null)throw new RuntimeException('Cannot prove progress sampler lifetime.');

@@ -34,6 +34,8 @@ if command -v php >/dev/null; then
   find "$ROOT/src/rootfs" -type f \( -name '*.php' -o -name '*.page' \) -print0 |
     while IFS= read -r -d '' file; do php -l "$file" >/dev/null; done
   php "$ROOT/tests/php-regressions.php"
+  php "$ROOT/tests/appdata-regressions.php"
+  bash "$ROOT/tests/appdata-worker-regressions.sh"
   php "$ROOT/tests/package-cache-regressions.php"
   php "$ROOT/tests/release-feed-regressions.php"
   php "$ROOT/tests/ssh-keys-regressions.php"

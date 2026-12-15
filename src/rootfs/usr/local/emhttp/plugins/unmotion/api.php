@@ -19,7 +19,7 @@ function requireRecoveryDirection(string $expected): void {
 }
 function launchWorker(string $id, string $dir, string $worker='/usr/local/sbin/unmotion-worker'): int {
     if(!in_array($worker,['/usr/local/sbin/unmotion-worker','/usr/local/sbin/unmotion-clone-worker'],true))throw new InvalidArgumentException('Invalid worker.');
-    $cmd='nohup setsid '.escapeshellarg($worker).' '.escapeshellarg($id).' >>'.escapeshellarg($dir.'/launcher.log').' 2>&1 & echo $!';
+    $cmd='nohup setsid '.escapeshellarg($worker).' '.escapeshellarg($id).' >>'.escapeshellarg(unmTaskLog('job',$id,'launcher.log')).' 2>&1 & echo $!';
     $r=unmRun($cmd,null,10); $pid=(int)trim($r['stdout']);
     if($r['code']!==0||$pid<=0) throw new RuntimeException('Unable to launch worker: '.trim($r['stderr']));
     return $pid;
@@ -42,7 +42,7 @@ try {
             requirePostMutation();if(($_POST['confirmation']??'')!=='delete-inactive-copy')throw new RuntimeException('Confirm deletion of the reviewed inactive copy.');
             reply(unmLiveCleanupStart(unmLiveId((string)($_POST['id']??'')),(string)($_POST['review']??'')));
         case 'liveLog':
-            $id=unmLiveId((string)($_POST['id']??''));$job=unmLiveJob($id);$path=dirname(unmLiveJobPath($id)).'/live.log';if(is_link($path))throw new RuntimeException('Redirected log.');
+            $id=unmLiveId((string)($_POST['id']??''));$job=unmLiveJob($id);$path=unmTaskLog('live',$id,'live.log',dirname(unmLiveJobPath($id)));if(is_link($path))throw new RuntimeException('Redirected log.');
             $fp=is_file($path)?fopen($path,'r'):false;$log='';if($fp){$length=filesize($path);if($length>262144)fseek($fp,-262144,SEEK_END);$log=(string)stream_get_contents($fp,262144);fclose($fp);}reply(['success'=>true,'log'=>$log]);
         case 'liveCancel':
             requirePostMutation();$id=unmLiveId((string)($_POST['id']??''));$j=unmLiveJob($id);
@@ -153,13 +153,13 @@ try {
             reply(['success'=>true,'retirement'=>unmRetirementBegin((string)($_POST['replication_id']??''),(string)($_POST['mode']??''),$discard,(string)($_POST['review']??''))]);
         case 'replicationLog':
             reply(['success'=>true,'log'=>unmReplicationLog((string)($_REQUEST['replication_id']??''))]);
-        case 'seeds': reply(['success'=>true,'seeds'=>unmSeeds()]);
+        case 'seeds': reply(['success'=>true,'seeds'=>unmSeeds(true)]);
         case 'prepareWarm': requirePostMutation(); reply(['success'=>true,'seed'=>unmStartSeed((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??''),'prepare')]);
         case 'updateWarm': requirePostMutation(); reply(['success'=>true,'seed'=>unmStartSeed((string)($_POST['vm_id']??''),(string)($_POST['peer_id']??''),'update')]);
         case 'resumeWarm': requirePostMutation(); reply(['success'=>true,'seed'=>unmResumeSeed((string)($_POST['seed_id']??''))]);
         case 'removeWarm': requirePostMutation(); reply(['success'=>true,'seed'=>unmRemoveSeed((string)($_POST['seed_id']??''),(string)($_POST['record_only']??'')==='1')]);
         case 'seedLog':
-            $sid=(string)($_REQUEST['seed_id']??'');$sd=unmSeedPath($sid);reply(['success'=>true,'log'=>is_file($sd.'/seed.log')?file_get_contents($sd.'/seed.log'):'']);
+            $sid=(string)($_REQUEST['seed_id']??'');$path=unmTaskLog('seed',$sid,'seed.log',unmSeedPath($sid));reply(['success'=>true,'log'=>is_file($path)?file_get_contents($path):'']);
         case 'preflight':
             $opts=json_decode((string)($_POST['options']??'{}'),true)?:[];
             if(isset($_POST['migration_mode']))$opts['migration_mode']=(string)$_POST['migration_mode'];
@@ -188,7 +188,7 @@ try {
             ];
             unmWriteCfg($dir.'/request.cfg',$request);
             $job=['id'=>$jobId,'jobType'=>'clone','vm'=>(string)$pre['vm']['name'],'cloneName'=>$cloneName,'peerId'=>unmHostId(),'peerName'=>'This server: '.$cloneName,'state'=>'STARTING','progress'=>0,'message'=>'Starting local clone worker','createdAt'=>date(DATE_ATOM),'updatedAt'=>date(DATE_ATOM),'request'=>$request,'preflight'=>$pre];
-            unmAtomicJson($dir.'/job.json',$job);file_put_contents($dir.'/migration.log','');chmod($dir.'/migration.log',0600);
+            unmAtomicJson($dir.'/job.json',$job);
             $pid=launchWorker($jobId,$dir,'/usr/local/sbin/unmotion-clone-worker');$job=unmLoadJson($dir.'/job.json',$job);$job['pid']=$pid;$job['updatedAt']=date(DATE_ATOM);unmAtomicJson($dir.'/job.json',$job);
             reply(['success'=>true,'job'=>$job]);
         case 'startMigration':
@@ -254,7 +254,7 @@ try {
             unmWriteCfg($dir.'/request.cfg',$request);
             $job=['id'=>$jobId,'vm'=>$vm,'vmUuid'=>$vmUuid,'peerId'=>$peerId,'peerName'=>$peer['name']??$peer['host'],'state'=>'STARTING','progress'=>0,'message'=>'Starting worker','createdAt'=>date(DATE_ATOM),'updatedAt'=>date(DATE_ATOM),'request'=>$request,'preflight'=>$pre];
             $job['migrationClaims']=$migrationClaims;
-            unmAtomicJson($dir.'/job.json',$job); file_put_contents($dir.'/migration.log',''); chmod($dir.'/migration.log',0600);
+            unmAtomicJson($dir.'/job.json',$job);
             $pid=launchWorker($jobId,$dir);
             $latest=unmLoadJson($dir.'/job.json',$job); $latest['pid']=$pid; $latest['updatedAt']=date(DATE_ATOM); unmAtomicJson($dir.'/job.json',$latest);
             } finally {flock($migrationAdmission,LOCK_UN);fclose($migrationAdmission);}
@@ -286,13 +286,13 @@ try {
         case 'clearJobs':
             requirePostMutation();
             reply(['success'=>true,'removed'=>unmClearJobHistory()]);
-        case 'jobs': reply(['success'=>true,'jobs'=>unmJobs()]);
+        case 'jobs': reply(['success'=>true,'jobs'=>array_map(fn($j)=>unmTransferView('job',$j),unmJobs())]);
         case 'job':
             $id=(string)($_REQUEST['job_id']??''); if(!preg_match('/^[A-Za-z0-9_.-]+$/',$id)) throw new InvalidArgumentException('Invalid job id.');
-            $j=unmLoadJson(UNM_JOBS_DIR.'/'.$id.'/job.json'); if(!$j) throw new RuntimeException('Job not found.'); reply(['success'=>true,'job'=>$j]);
+            $j=unmLoadJson(UNM_JOBS_DIR.'/'.$id.'/job.json'); if(!$j) throw new RuntimeException('Job not found.'); reply(['success'=>true,'job'=>unmTransferView('job',$j)]);
         case 'jobLog':
             $id=(string)($_REQUEST['job_id']??''); if(!preg_match('/^[A-Za-z0-9_.-]+$/',$id)) throw new InvalidArgumentException('Invalid job id.');
-            $path=UNM_JOBS_DIR.'/'.$id.'/migration.log'; reply(['success'=>true,'log'=>is_file($path)?file_get_contents($path):'']);
+            $path=unmTaskLog('job',$id,'migration.log',UNM_JOBS_DIR.'/'.$id); reply(['success'=>true,'log'=>is_file($path)?file_get_contents($path):'']);
         case 'diagnosticReport':
             requirePostMutation();
             $original=filter_var($_POST['original_paths']??false,FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);

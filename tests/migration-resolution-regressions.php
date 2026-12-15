@@ -10,6 +10,7 @@ function resolutionCheck(bool $yes,string $why):void{if(!$yes)throw new RuntimeE
 function resolutionReject(callable $fn,string $why):void{try{$fn();}catch(RuntimeException $e){return;}throw new RuntimeException('Accepted unsafe case: '.$why);}
 function unmLoadJson(string $path,array $default=[]):array{return is_file($path)?(json_decode(file_get_contents($path),true)?:$default):$default;}
 function unmAtomicJson(string $path,array $data):void{file_put_contents($path,json_encode($data));}
+function unmTaskLog(string $kind,string $id,string $name):string{return UNM_JOBS_DIR.'/'.$id.'/'.$name;}
 function unmHostId():string{return 'source-host';}
 function unmPeer(string $id):array{return ['hostId'=>$GLOBALS['peerHost'],'host'=>'DEV02'];}
 function unmPeers():array{return [['hostId'=>$GLOBALS['peerHost']]];}

@@ -100,7 +100,7 @@ function unmLiveTrustedSshArgs(array $j,array $peer,string $token,bool $forward=
 function unmLiveTrustedTunnelStart(array $j,array $peer,string $token): array {
     $args=unmLiveTrustedSshArgs($j,$peer,$token);$paths=[];
     foreach(['control','memory','disk'] as $name){$p=$j['runtime'].'/'.$name.'.sock';if(file_exists($p)||is_link($p))throw new RuntimeException('Native socket already exists; reconcile stale sessions first.');$paths[]=$p;}
-    $process=proc_open($args,[0=>['pipe','r'],1=>['pipe','w'],2=>['file',dirname(unmLiveJobPath($j['id'])).'/native-ssh.log','a']],$pipes);
+    $process=proc_open($args,[0=>['pipe','r'],1=>['pipe','w'],2=>['file',unmTaskLog('live',$j['id'],'native-ssh.log'),'a']],$pipes);
     if(!is_resource($process))throw new RuntimeException('Native SSH could not start.');$child=['process'=>$process,'identity'=>null,'pipes'=>$pipes,'sockets'=>[]];
     try{
         $child['identity']=unmLiveChildIdentity($process,$args);unmAtomicJson($j['runtime'].'/native-ssh-process.json',['jobId'=>$j['id'],'process'=>$child['identity']]);

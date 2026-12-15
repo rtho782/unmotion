@@ -180,7 +180,13 @@ lifecycle_stop_line="$(grep -nF '  stop_replication_lifecycle' "$RC" | tail -n1 
 worker_stop_line="$(grep -nF '  stop_replication_workers' "$RC" | tail -n1 | cut -d: -f1)"
 [[ -n "$prepare_line" && -n "$lifecycle_stop_line" && -n "$worker_stop_line" ]]
 ((prepare_line < lifecycle_stop_line && lifecycle_stop_line < worker_stop_line))
-grep -Fq 'restart) stop_replication_scheduler || exit 75; stop_replication_lifecycle || exit 75; init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler ;;' "$RC"
+grep -Fq 'restart) stop_replication_scheduler || exit 75; stop_replication_lifecycle || exit 75; init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler && ((APPDATA_FAILED==0)) ;;' "$RC"
+grep -Fq '/usr/local/sbin/unmotion-appdata --install || { [[ "$?" == 75 ]] || APPDATA_FAILED=1; }' "$RC"
+grep -Fq '/usr/local/sbin/unmotion-appdata || return 0' "$ROOT/src/rootfs/usr/local/sbin/unmotion-replication-scheduler"
+grep -Fq 'unmAtomicJson(unmReplicationPath($id)."/state.json",$d)' "$REPLICATION_WORKER"
+grep -Fq 'DURABLE_STATE="$RUN_DIR/checkpoint-view.json"' "$REPLICATION_WORKER"
+grep -Fq -- '--sample' "$WORKER"
+grep -Fq -- '--sample' "$SEED"
 grep -Fq '"$PROCESS_HELPER" "$mode" "$identity" "$pid" "$script" "${arguments[@]}"' "$RC"
 grep -Fq '<txt-record>protocol=7</txt-record>' "$RC"
 grep -Fq '<txt-record>protocol_min=7</txt-record>' "$RC"

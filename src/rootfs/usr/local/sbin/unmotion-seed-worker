@@ -11,7 +11,7 @@ BASE=/boot/config/plugins/unmotion
 DIR="$BASE/seeds/$SEED_ID"
 REQUEST="$DIR/request.cfg"
 SEED_JSON="$DIR/seed.json"
-LOG="$DIR/seed.log"
+LOG="/var/log/unmotion/seed-$SEED_ID-seed.log"
 SETTINGS="$BASE/settings.cfg"
 [[ -f "$REQUEST" && -f "$SETTINGS" ]] || { echo 'Missing seed request/settings' >&2; exit 3; }
 /usr/local/sbin/unmotion-process register "$DIR/process.json" "$$" /usr/local/sbin/unmotion-seed-worker "$SEED_ID"
@@ -227,7 +227,7 @@ seed_progress_parser(){
   while IFS= read -r line; do
     pct="$(unm_progress_percent "$line" 2>/dev/null)" || continue
     overall=$((base+span*pct/100))
-    /usr/local/sbin/unmotion-seed-state "$SEED_ID" TRANSFERRING "$overall" "$label: ${pct}%" >/dev/null 2>&1 || true
+    /usr/local/sbin/unmotion-seed-state "$SEED_ID" TRANSFERRING "$overall" "$label: ${pct}%" --sample >/dev/null 2>&1 || true
     if ((pct==100||pct>=last+5)); then
       printf '%s %s: %s%%\n' "$(date '+%F %T')" "$label" "$pct" >>"$LOG"
       last=$pct
@@ -239,7 +239,7 @@ run_zfs_attempt(){
   local src="$1" dst="$2" old="$3" new="$4" props="$5" token="$6" size="$7" base="$8" span="$9" label="${10}"
   local attempt_log rc x receive_cmd
   local -a statuses=() limit=()
-  attempt_log="$DIR/zfs-receive.$$.log"; : > "$attempt_log"
+  attempt_log="/var/log/unmotion/seed-$SEED_ID-zfs-receive.$.log"; : > "$attempt_log"
   if [[ "${WARM_BANDWIDTH_MIB:-0}" =~ ^[0-9]+$ ]] && ((WARM_BANDWIDTH_MIB>0)); then limit=(-L "${WARM_BANDWIDTH_MIB}m"); fi
   if [[ -n "$token" ]]; then receive_cmd="zfs receive -su $(sq "$dst")"; else receive_cmd="zfs receive -su $props $(sq "$dst")"; fi
   debug_remote "$receive_cmd"
@@ -362,7 +362,7 @@ rsync_seed_progress_parser(){
     if [[ "$line" =~ ([0-9]{1,3})% ]]; then
       pct="$(unm_progress_percent "${BASH_REMATCH[1]}" 2>/dev/null)" || continue
       overall=$((base+span*pct/100))
-      /usr/local/sbin/unmotion-seed-state "$SEED_ID" TRANSFERRING "$overall" "$label: ${pct}%"
+      /usr/local/sbin/unmotion-seed-state "$SEED_ID" TRANSFERRING "$overall" "$label: ${pct}%" --sample
       if ((pct==100||pct>=last+5)); then log "$label: ${pct}%"; last=$pct; fi
     fi
   done
@@ -377,7 +377,7 @@ for src in "${RSYNC_FILES[@]}"; do
   printf 'image\t%s\t%s\t\t\t\n' "$src" "$dst" >> "$STORAGE_TSV"
   rsync_command="$(/usr/local/sbin/unmotion-transport rsync-command "$dst")" || fail 'Unable to encode restricted image transfer' 22
   source_before="$(stat -c %s -- "$src")"
-  size_report="$(mktemp "$DIR/rsync-size.XXXXXX")"
+  size_report="$(mktemp /run/unmotion/rsync-size.XXXXXX)"
   debug "CMD local: restricted rsync -rtS --inplace --no-whole-file --protect-args --numeric-ids --partial --info=progress2 --stats --no-human-readable ${BW[*]} -e <peer-ssh> -- $(printf '%q' "$src") $(printf '%q' "$REMOTE::transfer/$(basename "$dst")")"
   set +e
   LC_ALL=C rsync -rtS --inplace --no-whole-file --protect-args --numeric-ids --partial --info=progress2 --stats --no-human-readable "${BW[@]}" -e "$RSYNC_RSH" --rsync-path="$rsync_command" -- "$src" "$REMOTE::transfer/$(basename "$dst")" 2>&1 | tr '\r' '\n' | rsync_seed_progress_parser "$obj_base" "$obj_span" "$label" "$size_report"

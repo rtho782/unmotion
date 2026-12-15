@@ -13,9 +13,11 @@ REQUESTED_SLOT="$(unm_uint "$REQUESTED_SLOT" 253402300799)" || { echo 'Invalid r
 BASE=/boot/config/plugins/unmotion
 DIR="$BASE/replications/$POLICY_ID"
 POLICY_JSON="$DIR/policy.json"
-DURABLE_STATE="$DIR/state.json"
 RUNTIME_ROOT="/var/lib/unmotion/replications/$POLICY_ID"
 RUN_DIR="$RUNTIME_ROOT/run"
+# Read-only working copy for the shell parsers. Always reloaded under the
+# policy lock; every write is committed to appdata before updating this copy.
+DURABLE_STATE="$RUN_DIR/checkpoint-view.json"
 LOG_DIR=/var/log/unmotion
 LOG="$LOG_DIR/replication-$POLICY_ID.log"
 LIFECYCLE_CHECKPOINT_REQUEST="/var/run/unmotion/lifecycle/checkpoint-queue/$POLICY_ID.request"
@@ -36,15 +38,23 @@ log(){ printf '%s %s\n' "$(date '+%F %T')" "$*" | tee -a "$LOG" >&2; }
 state(){ local extra="${4:-}"; [[ -n "$extra" ]] || extra='{}'; /usr/local/sbin/unmotion-replication-state "$POLICY_ID" "$1" "$2" "$3" "$extra"; log "[$1 $2%] $3"; }
 sq(){ printf "'%s'" "${1//\'/\'\\\'\'}"; }
 json_get(){ php -r '$d=json_decode(file_get_contents($argv[1]),true);foreach(explode(".",$argv[2]) as $k){if(!is_array($d)||!array_key_exists($k,$d))exit(3);$d=$d[$k];}if(is_bool($d))echo $d?"1":"0";elseif(is_array($d))echo json_encode($d);elseif($d!==null)echo $d;' "$1" "$2"; }
+load_checkpoint_view(){
+  php -r 'require "/usr/local/emhttp/plugins/unmotion/include/lib.php";
+  (new UnmAppdata())->root();
+  unmAtomicJson($argv[2],unmReplicationDurableState($argv[1]));' "$POLICY_ID" "$DURABLE_STATE"
+}
 atomic_state_update(){
   local mode="$1" arg="${2:-}"
   php -r '
-  $path=$argv[1];$mode=$argv[2];$arg=$argv[3]??"";$d=is_file($path)?json_decode(file_get_contents($path),true):[];if(!is_array($d))$d=[];
+  require "/usr/local/emhttp/plugins/unmotion/include/lib.php";
+  $path=$argv[1];$mode=$argv[2];$arg=$argv[3]??"";$id=$argv[4];
+  $d=unmReplicationDurableState($id);
+  if($d!==json_decode(file_get_contents($path),true,128,JSON_THROW_ON_ERROR))throw new RuntimeException("Replication checkpoint changed during the locked run.");
+  $before=$d;
   if($mode==="pending"){$p=json_decode(file_get_contents($arg),true);if(!is_array($p))exit(2);$d["pending"]=$p;}
   elseif($mode==="clear-source-cleanup")unset($d["sourceCleanupPending"]);
   elseif($mode==="set-prune"){$p=json_decode(file_get_contents($arg),true);if(!is_array($p))exit(2);$d["destinationPrunePending"]=$p;}
   elseif($mode==="clear-prune")unset($d["destinationPrunePending"]);
-  elseif($mode==="clear-inventory")unset($d["destinationInventoryPending"]);
   elseif($mode==="commit"){
     $p=json_decode(file_get_contents($arg),true);if(!is_array($p))exit(2);$old=(string)($d["baseSnapshot"]??"");$oldGuids=(array)($d["baseGuids"]??[]);$cleanup=[];
     if($old!=="")foreach(($p["storage"]??[]) as $item){$src=(string)($item["source"]??"");if($src!=="")$cleanup[]=["dataset"=>$src,"snapshot"=>$old,"guid"=>(string)($oldGuids[$src]??"")];}
@@ -55,7 +65,10 @@ atomic_state_update(){
     $d["destinationInventoryPending"]=true;
     unset($d["pending"]);
   } else exit(2);
-  $d["updatedAt"]=date(DATE_ATOM);$dir=dirname($path);if(!is_dir($dir))mkdir($dir,0700,true);$tmp=$path.".tmp.".getmypid();file_put_contents($tmp,json_encode($d,JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES)."\n",LOCK_EX);chmod($tmp,0600);rename($tmp,$path);' "$DURABLE_STATE" "$mode" "$arg"
+  if($d===$before)exit(0);
+  $d["updatedAt"]=date(DATE_ATOM);
+  unmAtomicJson(unmReplicationPath($id)."/state.json",$d);
+  unmAtomicJson($path,$d);' "$DURABLE_STATE" "$mode" "$arg" "$POLICY_ID"
 }
 
 VM_UUID="$(json_get "$POLICY_JSON" vmUuid)"
@@ -180,6 +193,7 @@ fail(){ FAIL_RECORDED=1; state FAILED 0 "$1"; exit "${2:-1}"; }
 
 recovery_authority_guard preflight || { state PAUSED 0 'Recovery authority currently blocks replication'; exit 75; }
 state PREFLIGHT 2 'Validating policy, source storage and destination'
+load_checkpoint_view || fail 'Replication checkpoint unavailable. Check appdata/unmotion and the flash configuration; no generation was started.' 10
 PLAN_JSON="$RUN_DIR/storage.json"
 php -r '
 $p=json_decode(file_get_contents($argv[1]),true);if(!is_array($p))exit(2);$items=$p["storage"]??[];if(!is_array($items)||!$items)exit(3);$seen=[];
@@ -269,10 +283,9 @@ reconcile_destination_retention(){
     state PRUNING 96 'Pruning exact destination recovery points'
     agent_call replication-prune "$prune_request" "$prune_reply" || interrupt 'Destination pruning is pending; the new recovery point remains valid' 96
     observed_reply="$prune_reply"
-    atomic_state_update clear-prune
   fi
   php -r 'require "/usr/local/emhttp/plugins/unmotion/include/lib.php";$r=json_decode(file_get_contents($argv[2]),true,64,JSON_THROW_ON_ERROR);if(!is_array($r))exit(2);unmReplicationRememberPointInventory($argv[1],$r);' "$POLICY_ID" "$observed_reply" || interrupt 'Destination point count could not be recorded; the next run will reconcile inventory' 96
-  atomic_state_update clear-inventory
+  load_checkpoint_view
 }
 recovery_authority_guard pre-cleanup || interrupt 'Recovery authority changed before pending cleanup; retained state was not advanced' 3
 cleanup_source_pending

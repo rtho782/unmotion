@@ -31,12 +31,52 @@ $fenceManifest=[];foreach($manifestEntries as $entry){packageCheck(!isset($fence
 $fencePaths=['/etc/libvirt/hooks/qemu.d/50-unmotion-recovery'];foreach(['native-fence.php','live-native-fence.php','live-firmware.php','live-storage.php','live-zvol-native.php','live-tpm.php','xml-canonical.php','clipboard-channel.php'] as $name)$fencePaths[]='/usr/local/emhttp/plugins/unmotion/include/'.$name;
 packageCheck(array_keys($fenceManifest)===$fencePaths,'Complete exact target fence dependency set');
 foreach($fenceManifest as $path=>$sha){$p=proc_open(['tar','-xOf',$package,'.'.$path],[0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['pipe','w']],$pipes);$bytes=stream_get_contents($pipes[1]);$err=stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);packageCheck(proc_close($p)===0&&hash('sha256',$bytes)===$sha,'Fence manifest pins exact package bytes: '.$path.' '.$err);}
-$start=strpos($guardSource,'function unmProcessTargetFenceTransitions()');$end=strpos($guardSource,'try { unmProcessPreinstall();',$start===false?0:$start);packageCheck($start!==false&&$end!==false,'Readable reviewed native transition map');eval(substr($guardSource,$start,$end-$start));
+$start=strpos($guardSource,'function unmProcessTargetFenceTransitions()');$end=strpos($guardSource,'$checkingFolder = true;',$start===false?0:$start);packageCheck($start!==false&&$end!==false,'Appdata collision guard follows fence pins');eval(substr($guardSource,$start,$end-$start));
+packageCheck(str_contains($guardSource,'final class UnmAppdataLocation') && str_contains($guardSource,'/mnt/user/appdata/unmotion'),'Self-contained appdata preinstall check');
 foreach(unmProcessTargetFenceTransitions() as $transition){packageCheck(array_keys($transition['from'])===$fencePaths&&$transition['to']===$fenceManifest,'Reviewed transition pins both complete graphs and exact target package');foreach($transition['from'] as $sha)packageCheck(is_string($sha)&&preg_match('/\A[a-f0-9]{64}\z/D',$sha)===1,'Reviewed original graph digest');}
 $guardProcess=proc_open([PHP_BINARY,'-l'],[['pipe','r'],['pipe','w'],['pipe','w']],$guardPipes);
 fwrite($guardPipes[0],$guardSource);fclose($guardPipes[0]);
 $guardOutput=stream_get_contents($guardPipes[1]).stream_get_contents($guardPipes[2]);fclose($guardPipes[1]);fclose($guardPipes[2]);
 packageCheck(proc_close($guardProcess)===0,'Valid preinstall PHP: '.$guardOutput);
+// Execute the generated guard with fixture mounts and a sentinel instead of
+// the real daemon-stop call. No installed plugin is available on first install.
+$fixture=sys_get_temp_dir().'/unmotion-plg-test-'.bin2hex(random_bytes(8));
+mkdir($fixture.'/mnt/user/appdata/unmotion',0700,true);
+mkdir($fixture.'/mnt/cache/appdata/unmotion',0700,true);
+file_put_contents($fixture.'/var.ini',"mdState=STARTED\n");
+file_put_contents($fixture.'/mountinfo',"1 2 0:3 / $fixture/mnt/user rw - fuse.shfs shfs rw\n2 3 0:4 / $fixture/mnt/cache rw - zfs cache rw\n");
+try {
+    $args=implode(',',array_map(fn($part)=>var_export($fixture.'/'.$part,true),['boot','mnt','var.ini','mountinfo']));
+    file_put_contents($fixture.'/notify',"#!/bin/sh\necho alert > ".escapeshellarg($fixture.'/alert')."\n");
+    chmod($fixture.'/notify',0700);
+    $isolated=str_replace(['new UnmAppdataLocation()','unmProcessPreinstall();','/usr/local/emhttp/webGui/scripts/notify'],
+        ['new UnmAppdataLocation('.$args.')','echo "STOP_SENTINEL";',$fixture.'/notify'],$guardSource,$substitutions);
+    packageCheck($substitutions===3,'Only fixture preinstall entry point and alert will run');
+    foreach(['collision','offline','new'] as $case){
+        if($case==='offline')file_put_contents($fixture.'/var.ini',"mdState=STOPPED\n");
+        if($case==='new'){
+            rmdir($fixture.'/mnt/cache/appdata/unmotion');rmdir($fixture.'/mnt/user/appdata/unmotion');
+            file_put_contents($fixture.'/var.ini',"mdState=STARTED\n");
+        }
+        $proc=proc_open([PHP_BINARY],[['pipe','r'],['pipe','w'],['pipe','w']],$pipes);
+        fwrite($pipes[0],$isolated);fclose($pipes[0]);
+        $out=stream_get_contents($pipes[1]).stream_get_contents($pipes[2]);fclose($pipes[1]);fclose($pipes[2]);
+        $status=proc_close($proc);
+        if($case==='collision')packageCheck($status===1 && !str_contains($out,'STOP_SENTINEL') && str_contains($out,'/mnt/user/appdata/unmotion already exists'),'Existing unclaimed folder blocks the generated installer before stopping services: '.$out);
+        else packageCheck($status===0 && str_contains($out,'STOP_SENTINEL'),'Installer passes '.$case.': '.$out);
+        if(is_executable('/usr/bin/timeout'))packageCheck(is_file($fixture.'/alert')===($case==='collision'),'Alert only on a real collision');
+        if(is_file($fixture.'/alert'))unlink($fixture.'/alert');
+    }
+} finally {
+    if(is_file($fixture.'/alert'))unlink($fixture.'/alert');
+    unlink($fixture.'/notify');unlink($fixture.'/var.ini');unlink($fixture.'/mountinfo');
+    foreach(['user','cache'] as $disk){
+        $dir=$fixture.'/mnt/'.$disk;
+        if(is_dir($dir.'/appdata/unmotion'))rmdir($dir.'/appdata/unmotion');
+        rmdir($dir.'/appdata');rmdir($dir);
+    }
+    rmdir($fixture.'/mnt');rmdir($fixture);
+}
 $download = $xml->FILE[1];
 packageCheck((string)$download['Name'] === '/boot/config/plugins/unmotion/packages/'.$packageName, 'Persistent package cache');
 packageCheck((string)$download['Run'] === '/sbin/upgradepkg --install-new', 'Native package install');

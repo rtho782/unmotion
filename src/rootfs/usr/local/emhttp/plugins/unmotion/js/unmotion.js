@@ -599,6 +599,10 @@ function recoveryStateHtml(item) {
 function renderReplications() {
     var body=$('#unm-replication-body');if(!body.length)return;var rows=[];
     replications.forEach(function(policy){
+      if(policy.checkpointError){
+        rows.push('<tr><td>'+esc(policy.vmName)+'</td><td>'+esc(policy.peerName)+'</td><td colspan="7"><strong>Blocked:</strong> '+esc(policy.checkpointError)+'</td></tr>');
+        return;
+      }
       var enabled=!(policy.enabled===false||policy.enabled===0||policy.enabled==='0');
       var state=policy.state||policy.status||(enabled?'IDLE':'DISABLED');
       var active=['STARTING','LOCKING','PREFLIGHT','PROBING_GUEST','QUIESCING','SNAPSHOTTING','THAWING','CAPTURING_HOST_STATE','TRANSFERRING','VERIFYING','PUBLISHING','COMMITTING','PRUNING','CLEANING'].indexOf(String(state).toUpperCase())>=0;

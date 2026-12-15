@@ -6,7 +6,7 @@ JOB_ID="${1:-}"
 JOBDIR="/boot/config/plugins/unmotion/jobs/$JOB_ID"
 REQUEST="$JOBDIR/request.cfg"
 JOB_JSON="$JOBDIR/job.json"
-LOG="$JOBDIR/migration.log"
+LOG="/var/log/unmotion/job-$JOB_ID-migration.log"
 [[ -f "$REQUEST" && -f "$JOB_JSON" ]] || exit 2
 exec 6>"$JOBDIR/process.lock"
 flock -n 6 || { echo 'This job already has a worker' >&2; exit 5; }

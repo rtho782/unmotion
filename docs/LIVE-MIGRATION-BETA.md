@@ -1,12 +1,12 @@
 # Live migration
 
-Author: Richard Skinner. Available in **[stable 0.5.4](https://github.com/rtho782/unmotion/releases/tag/0.5.4)** through Community Apps and both plugin feeds. Live controls retain beta labels in the interface; software TPM support remains experimental within its qualified scope.
+Author: Richard Skinner. Available in **[stable 0.5.5](https://github.com/rtho782/unmotion/releases/tag/0.5.5)** through Community Apps and both plugin feeds. Live controls retain beta labels in the interface; software TPM support remains experimental within its qualified scope.
 
 Live migration copies eligible guests' disk and RAM without a shutdown/reboot, with a handover pause. **Cold/Warm Move remain separate powered-off cutover workflows.** Use disposable guests first and keep verified backups.
 
 ## Trust and encryption
 
-Install matching **0.5.4** on both reciprocally paired hosts, then enable **Settings → unMotion → Native live migration trust** on both. Temporary system-libvirt/SSH forwarding access is administrator-equivalent, not a per-VM/path sandbox. Use it only with fully trusted peer administrators. Permanent pairing keys remain restricted; disposable live keys are source-address/expiry bound, revoked after use and their exact sessions terminated. See [trust and cipher details](NATIVE-TRUSTED-MIGRATION.md).
+Install matching **0.5.5** on both reciprocally paired hosts, then enable **Settings → unMotion → Native live migration trust** on both. Temporary system-libvirt/SSH forwarding access is administrator-equivalent, not a per-VM/path sandbox. Use it only with fully trusted peer administrators. Permanent pairing keys remain restricted; disposable live keys are source-address/expiry bound, revoked after use and their exact sessions terminated. See [trust and cipher details](NATIVE-TRUSTED-MIGRATION.md).
 
 Native OpenSSH/libvirt carries control, RAM and disk traffic without a custom Go payload forwarder or RPC inspector. Libvirt performs finish/resume; unMotion's durable ownership bookkeeping follows after resume rather than imposing an extra normal-path guest pause. Persistent non-owner start fences and authenticated reconciliation remain. This trust model is not protection against a malicious privileged peer.
 
@@ -56,7 +56,7 @@ Verified obsolete successful-source disks/NVRAM/TPM are automatically removed af
 
 ## Workflow
 
-1. Finish/reconcile work, pause replication and follow [update precautions](PLUGIN-UPDATES.md) to install matching 0.5.4 on both hosts. Verify pairing/native-fence readiness and enable native trust on both.
+1. Finish/reconcile work, pause replication and follow [update precautions](PLUGIN-UPDATES.md) to install matching 0.5.5 on both hosts. Verify pairing/native-fence readiness and enable native trust on both.
 2. Apply a suitable shared CPU profile if required, then fully stop/start the VM so it is active. Review device, firmware, storage and bridge eligibility.
 3. Choose a destination and **Live migrate (beta)**. Review independent blockers and capacity. **Recheck** after corrections; submission remains disabled until fresh preflight succeeds, and Start rechecks both hosts.
 4. Follow the source job/log. Server-side jobs continue if browser login expires; reload/sign in again. The source runs during copying and native libvirt performs the handover pause/resume.
@@ -71,6 +71,8 @@ Durable start-blocking intents precede native handover. A synced successful-nati
 Finish/reconcile active work and cleanup before updating or uninstalling. A normal owner needs no shutdown solely for a plugin update; a still-managed owner needs exact compatible fencing/original admission, and active recovery-managed guests require shutdown. Unknown transitions are refused. Both peers must update before further live moves; protocol7 and unrelated ordinary capability gates remain unchanged.
 
 ## Transport and qualification
+
+[0.5.5 qualification](QUALIFICATION-0.5.5.md) covered upgrades, storage and replication. It did not repeat the live migration campaign.
 
 0.5.4 passed both full lab suites and targeted live roundtrips with verified share aliases, direct-pool destinations, guest continuity and bidirectional clipboard after VNC reconnection. See [0.5.4 qualification](DEVELOPMENT-0.5.4.md). Earlier [0.5.3 qualification](QUALIFICATION-0.5.3.md) covers broader BitLocker, replication and reboot tests; these are not fresh 0.5.4 results.
 

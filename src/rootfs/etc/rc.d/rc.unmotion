@@ -13,12 +13,16 @@ REPLICATION_LIFECYCLE_PID=/var/run/unmotion/replication-lifecycle.pid
 REPLICATION_LIFECYCLE_LOG=/var/log/unmotion/replication-lifecycle.log
 CRITICAL_NOTIFY=/usr/local/sbin/unmotion-notify-critical
 PROCESS_HELPER=/usr/local/sbin/unmotion-process
+APPDATA_FAILED=0
 init_config(){
   /usr/local/sbin/unmotion-security-upgrade || return 1
   # Optional native-editor adapter: never delay authority/fencing on an unknown core build.
   /usr/local/sbin/unmotion-cpu-editor install >>/var/log/unmotion-cpu-editor.log 2>&1 || true
   mkdir -p "$PLUGIN" "$PLUGIN/peers" "$PLUGIN/jobs" "$PLUGIN/ownership" "$PLUGIN/seeds" "$PLUGIN/replications" "$PLUGIN/replicas" "$REPLICATION_RUNTIME" /var/log/unmotion
   php -r 'require "/usr/local/emhttp/plugins/unmotion/include/lib.php"; unmWriteRuntimeConfig(unmLoadConfig()); unmHostId();' >/dev/null 2>&1 || true
+  # A cached boot may install before the array exists. Keep native fencing
+  # independent; the scheduler retries setup when user shares come online.
+  /usr/local/sbin/unmotion-appdata --install || { [[ "$?" == 75 ]] || APPDATA_FAILED=1; }
   # CPU discovery is display-only. Never delay startup/fencing or recalculate a
   # valid persistent observation just because the plugin or host restarted.
   [[ ! -x /usr/local/sbin/unmotion-cpu-compatibility ]] || nohup setsid /usr/local/sbin/unmotion-cpu-compatibility warmup </dev/null >>/var/log/unmotion/cpu-compatibility.log 2>&1 &
@@ -27,7 +31,7 @@ init_config(){
   for request in "$PLUGIN"/incoming/*/source-cleanup-request.json; do
     [[ -f "$request" ]] || continue
     state=$(php -r '$d=json_decode(file_get_contents($argv[1]),true);echo $d["state"]??"";' "$request" 2>/dev/null)
-    case "$state" in scheduled|watching|validating|requesting_source_cleanup) job=$(basename "$(dirname "$request")"); nohup setsid /usr/local/sbin/unmotion-soak-cleanup "$job" >>"$(dirname "$request")/source-cleanup-launcher.log" 2>&1 & ;; esac
+    case "$state" in scheduled|watching|validating|requesting_source_cleanup) job=$(basename "$(dirname "$request")"); nohup setsid /usr/local/sbin/unmotion-soak-cleanup "$job" >>"/var/log/unmotion/incoming-$job-source-cleanup-launcher.log" 2>&1 & ;; esac
   done
 }
 pid_matches(){
@@ -163,8 +167,8 @@ EOF
   avahi-daemon --reload 2>/dev/null || true
 }
 case "${1:-start}" in
-  start) init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler ;;
+  start) init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler && ((APPDATA_FAILED==0)) ;;
   stop) stop_replication_runtime || exit 75; rm -f "$SERVICE"; avahi-daemon --reload 2>/dev/null || true ;;
-  restart) stop_replication_scheduler || exit 75; stop_replication_lifecycle || exit 75; init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler ;;
+  restart) stop_replication_scheduler || exit 75; stop_replication_lifecycle || exit 75; init_config || exit 1; advertise; start_replication_lifecycle && start_replication_scheduler && ((APPDATA_FAILED==0)) ;;
   *) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
 esac

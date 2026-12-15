@@ -28,12 +28,6 @@ runtime_value(){
   [[ -f "$file" ]] || return 1
   php -r '$d=json_decode(file_get_contents($argv[1]),true);$v=is_array($d)?($d[$argv[2]]??null):null;if(is_scalar($v))echo $v;' "$file" "$key"
 }
-policy_last_slot(){
-  php -r '$p=json_decode(file_get_contents($argv[1]),true);$s=is_file($argv[2])?json_decode(file_get_contents($argv[2]),true):[];if(!is_array($p))exit(1);if(!is_array($s))$s=[];echo (int)($s["lastScheduledSlot"]??$s["lastSuccessfulSlot"]??0);' "$1" "$(dirname "$1")/state.json"
-}
-policy_needs_maintenance(){
-  php -r '$d=is_file($argv[1])?json_decode(file_get_contents($argv[1]),true):[];echo is_array($d)&&(!empty($d["pending"])||!empty($d["sourceCleanupPending"])||!empty($d["destinationPrunePending"])||!empty($d["destinationInventoryPending"]))?1:0;' "$(dirname "$1")/state.json"
-}
 policy_rows(){
   php -r '
   require "/usr/local/emhttp/plugins/unmotion/include/lib.php";
@@ -44,7 +38,10 @@ policy_rows(){
     if(!preg_match("/^[A-Za-z0-9_.-]{8,80}$/",$id)||empty($d["enabled"]))continue;
     $state=strtoupper((string)($d["state"]??""));if(in_array($state,["DISABLED","PAUSED","REMOVING","REMOVED"],true))continue;
     try{$seconds=unmValidateReplicationRpo((int)($d["rpoSeconds"]??0));unmValidateReplicationRetention($seconds,(int)($d["retentionCount"]??0));unmReplicationTpmInitialMode((string)($d["tpmInitialMode"]??"none"));}catch(Throwable $ignored){continue;}
-    echo $id,"\t",$seconds,"\t",$path,"\n";
+    try{$s=unmReplicationDurableState($id);}catch(Throwable $e){continue;}
+    $last=(int)($s["lastScheduledSlot"]??$s["lastSuccessfulSlot"]??0);
+    $needs=!empty($s["pending"])||!empty($s["sourceCleanupPending"])||!empty($s["destinationPrunePending"])||!empty($s["destinationInventoryPending"]);
+    echo $id,"\t",$seconds,"\t",$path,"\t",$last,"\t",(int)$needs,"\n";
   }' "$POLICIES"
 }
 pid_is_worker(){
@@ -73,11 +70,11 @@ launch_worker(){
 run_cycle(){
   local now id interval path slot last maintenance runtime_pid runtime_state pid
   now="$(date +%s)"
-  while IFS=$'\t' read -r id interval path; do
+  /usr/local/sbin/unmotion-appdata || return 0
+  while IFS=$'\t' read -r id interval path last maintenance; do
     [[ -n "$id" && "$interval" =~ ^[0-9]+$ && -f "$path" ]] || continue
     slot=$((now-now%interval))
-    last="$(policy_last_slot "$path" 2>/dev/null || echo 0)"
-    maintenance="$(policy_needs_maintenance "$path" 2>/dev/null || echo 0)"
+    [[ "$last" =~ ^[0-9]+$ && "$maintenance" =~ ^[01]$ ]] || continue
     if ((last>=slot)) && [[ "$maintenance" != 1 ]]; then
       FAILURE_COUNT[$id]=0
       unset 'RETRY_AT[$id]'

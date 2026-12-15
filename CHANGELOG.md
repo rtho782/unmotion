@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.5 — Stable · 2026-12-15
+
+**Before upgrading:** Pause replication and finish active work. Enable user shares and leave `/mnt/user/appdata/unmotion` free on each host. Update both peers and verify existing policies and replicas before resuming. Do not downgrade once a journal has converted.
+
+- Create and verify a private `appdata/unmotion` folder. Refuse existing unrecognised paths before an online install or upgrade. At early boot, defer setup until user shares are available and alert on a conflict.
+- Keep changing source replication checkpoints and incoming replica inventories on the selected local volume, with verified one-time migration on first write. Keep policy, pairing, ownership and start authority on flash. Back up [both locations](docs/APPDATA.md).
+- Keep new worker logs, progress samples, temporary source archives and cleanup observations in RAM. Avoid replacing unchanged configuration and recording each resource poll on flash. Export any logs you need before rebooting.
+- Resume existing replication chains without reseeding. In [lab tests](docs/QUALIFICATION-0.5.5.md), routine incremental replication went from 13 source and 4 receiver checkpoint replacements on the boot volumes to zero on both. Setup, conversion and configuration changes still write to flash.
+
 ## 0.5.4 — Stable
 
 - Preserve the standard internal `qemu-vdagent` clipboard channel without allowing external channel endpoints. QEMU requires active Q35/i440fx machine type 10.1 or newer for live migration with this channel. Compatible peers can carry it with Cold/Warm Move at older machine types.

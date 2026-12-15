@@ -2,11 +2,15 @@
 
 Author: Richard Skinner
 
+## Storage change in 0.5.5
+
+Enable user shares on each host. Leave `/mnt/user/appdata/unmotion` free for automatic setup. If the folder already exists, only a verified match to this host's flash configuration is accepted. The installer will not merge files or offer a path picker. If the array is stopped, setup waits for the array. Keep the folder on one local volume and back it up together with flash. The first write converts each existing checkpoint without reseeding. Export logs before a reboot. Read [the backup and recovery instructions](APPDATA.md) before upgrading or restoring. Do not downgrade after converting a journal.
+
 ## Current upgrade/removal checks
 
-Community Apps and both feeds offer **stable 0.5.4** (`2026.12.08.01-0.5.4`). Beta installations keep their opt-in URL for future prereleases. Wire protocol 7 is unchanged. Live migration needs matching 0.5.4, live capability4, native-data1, native1, `liveOptionsVersion: 1` and explicit administrator-equivalent trust on both hosts. Normal completion/ordinary return needs `liveNormalVersion: 1`; otherwise-supported ordinary operations retain their separate capability gates. Update both peers before a live move. The installer checks retained preparations/partial records before incompatible boundaries; legacy data is never adopted as current mutation authority.
+Community Apps and both feeds offer **stable 0.5.5** (`2026.12.15.01-0.5.5`). Beta installations keep their opt-in URL for future prereleases. Wire protocol 7 is unchanged. Live migration needs matching 0.5.5, live capability4, native-data1, native1, `liveOptionsVersion: 1` and explicit administrator-equivalent trust on both hosts. Normal completion/ordinary return needs `liveNormalVersion: 1`; otherwise-supported ordinary operations retain their separate capability gates. Update both peers before a live move. The installer checks retained preparations/partial records before incompatible boundaries; legacy data is never adopted as current mutation authority.
 
-Finish/reconcile operations, wait for cleanup workers and pause replication before updating. A normal completed owner needs no shutdown solely for an update. 0.5.4 changes fencing code and adds no hot transition for older still-managed owners with different fence bytes; allow the installer to refuse or arrange a safe power-off. No process is adopted. Active recovery-managed guests still require shutdown. Uninstall refuses unresolved recovery/live ownership, retained replicas or incomplete retirement/seed/live cleanup. Use the paired removal workflows rather than deleting records. Separating uninstall from explicit settings purge remains future work.
+Finish/reconcile operations, wait for cleanup workers and pause replication before updating. A normal completed owner needs no shutdown solely for an update. For still-managed owners, the installer must verify the original admission and a compatible fence. If it refuses, read the reason and arrange a safe power-off if necessary. No process is adopted. Active recovery-managed guests still require shutdown. Uninstall refuses unresolved recovery/live ownership, retained replicas or incomplete retirement/seed/live cleanup. Use the paired removal workflows rather than deleting records. Separating uninstall from explicit settings purge remains future work.
 
 ## Discovery advertisement permissions (0.4.4 onward)
 
@@ -54,7 +58,7 @@ One owner-authorized exception was made for 0.4.1-beta2 before reported external
 
 ## Running migrated VMs during an update
 
-**Stable 0.5.4:** normal completed owners do not require shutdown solely for update. An older owner that is still managed cannot use the historical beta5-to-beta6 transition into a different target fence graph. Settle work and read the exact Plugins-console refusal; do not delete fences or rewrite admissions. See [qualification and limits](DEVELOPMENT-0.5.4.md).
+**Stable 0.5.5:** normal completed owners do not require shutdown solely for update. An older owner that is still managed cannot use the historical beta5-to-beta6 transition into a different target fence graph. Settle work and read the exact Plugins-console refusal; do not delete fences or rewrite admissions. See [the 0.5.5 upgrade tests and limits](QUALIFICATION-0.5.5.md).
 
 **Stable 0.5.2:** preserves beta6's pinned complete-graph transition and normal-completion logic unchanged. After normal completion a VM has no active live-owner marker/admission or former-peer native-start dependency. Still-managed owners need their original admission and current libvirt/QEMU lifetime; unknown fencing changes remain blocked. Recovery deliberately armed later uses separate rules. Both peers must be upgraded before older owners can normalize. See [workflow/qualification](NORMAL-LIVE-COMPLETION-BETA6.md) and [stable promotion scope](RELEASE-0.5.2.md).
 

@@ -7,7 +7,7 @@ $jobId=(string)($argv[1]??'');
 if(!preg_match('/^[A-Za-z0-9_.-]+$/',$jobId)){fwrite(STDERR,"Invalid job id\n");exit(2);}
 $dir=UNM_BOOT_DIR.'/incoming/'.$jobId;
 $requestPath=$dir.'/source-cleanup-request.json';
-$logPath=$dir.'/source-cleanup.log';
+$logPath=unmTaskLog('incoming',$jobId,'source-cleanup.log');
 if(!is_dir($dir))mkdir($dir,0700,true);
 $lock=fopen($dir.'/source-cleanup.lock','c');
 if($lock===false||!flock($lock,LOCK_EX|LOCK_NB))exit(0);
@@ -28,11 +28,11 @@ try{
         $state=trim(unmRun(['virsh','domstate',$uuid],null,15)['stdout']);
         if(in_array($state,['running','idle'],true)){
             $continuous+=$interval;
-            $request['state']='validating';$request['continuousRunningSeconds']=$continuous;$request['lastVmState']=$state;$request['updatedAt']=date(DATE_ATOM);unmAtomicJson($requestPath,$request);
+            $request['continuousRunningSeconds']=$continuous;$request['lastVmState']=$state;
             if($continuous>=$soak)break;
         }else{
             if($continuous>0)sclog($logPath,"VM left running state ($state); validation timer reset.");
-            $continuous=0;$request['continuousRunningSeconds']=0;$request['lastVmState']=$state;$request['updatedAt']=date(DATE_ATOM);unmAtomicJson($requestPath,$request);
+            $continuous=0;$request['continuousRunningSeconds']=0;$request['lastVmState']=$state;
         }
         sleep($interval);
     }
@@ -43,7 +43,9 @@ try{
     while(time()<$deadline){
         $state=trim(unmRun(['virsh','domstate',$uuid],null,15)['stdout']);
         if(!in_array($state,['running','idle'],true))throw new RuntimeException('Destination VM left running state after validation; source copy was retained.');
-        $request['state']='requesting_source_cleanup';$request['lastVmState']=$state;$request['updatedAt']=date(DATE_ATOM);unmAtomicJson($requestPath,$request);
+        if($request['state']!=='requesting_source_cleanup'){
+            $request['state']='requesting_source_cleanup';$request['lastVmState']=$state;$request['updatedAt']=date(DATE_ATOM);unmAtomicJson($requestPath,$request);
+        }
         $result=unmRemote($peer,$cmd,300);
         if($result['code']===0){$response=json_decode($result['stdout'],true);break;}
         $lastError=trim($result['stderr']?:$result['stdout']);

@@ -30,7 +30,9 @@ The released 0.5.0 architecture uses protocol-7 restricted transport, verified p
 
 ## Persistent and runtime state
 
-Persistent configuration lives beneath `/boot/config/plugins/unmotion/`, including settings, peers, jobs, ownership, prepared-copy seed records, replication policies, incoming replica manifests and durable recovery authority/transaction journals. High-frequency replication and recovery progress lives beneath `/var/run/unmotion/`; per-run scratch data lives beneath `/var/lib/unmotion/`. Installed web and command files live under `/usr/local`, with the service script under `/etc/rc.d`.
+Persistent configuration lives beneath `/boot/config/plugins/unmotion/`, including settings, peers, jobs, ownership, prepared-copy seed records, replication policies, journal locators and durable recovery authority. The changing replication checkpoints and receiver manifests live in the private [appdata store](APPDATA.md). Flash retains the records needed for start fencing before user shares are mounted. Back up both locations as a consistent set.
+
+Progress and scratch data use RAM under `/run/unmotion/`, `/var/run/unmotion/` and `/var/lib/unmotion/`. New worker logs live under `/var/log/unmotion/`. Installed web and command files live under `/usr/local`, with the service script under `/etc/rc.d`.
 
 Pairing uses a host ID as the durable identity and exchanges authorized SSH material reciprocally. Migration preflight builds a transfer plan, validates the destination, then launches a background worker whose JSON state and log are polled by the UI.
 

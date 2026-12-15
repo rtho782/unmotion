@@ -66,7 +66,7 @@ function unmLiveSshArgs(array $peer,array $request,string $operation): array {
     return ['/usr/bin/ssh','-F','/dev/null','-T','-c',unmSshCipher(),'-p',(string)$peer['port'],'-i',$key,'-o','ControlMaster=no','-o','ControlPath=none','-o','BatchMode=yes','-o','Compression=no','-o','IdentitiesOnly=yes','-o','IdentityAgent=none','-o','ClearAllForwardings=yes','-o','ConnectTimeout=10','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3','-o','StrictHostKeyChecking=yes','-o','UserKnownHostsFile='.$peer['knownHosts'],'-o','GlobalKnownHostsFile=/dev/null','-o','UpdateHostKeys=no','root@'.$peer['host'],unmTransportEnvelope($operation,$request)];
 }
 function unmLiveLog(string $id,string $message): void {
-    $dir=dirname(unmLiveJobPath($id));if(is_dir($dir))file_put_contents($dir.'/live.log',gmdate('c').' '.$message."\n",FILE_APPEND|LOCK_EX);
+    $dir=dirname(unmLiveJobPath($id));if(is_dir($dir))file_put_contents(unmTaskLog('live',$id,'live.log'),gmdate('c').' '.$message."\n",FILE_APPEND|LOCK_EX);
 }
 /** Native NBD may open one connection per admitted disk plus a probe. */
 function unmLiveDataLimit(array $job,string $channel): int {

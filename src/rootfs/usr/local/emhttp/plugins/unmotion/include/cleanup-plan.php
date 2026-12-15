@@ -10,6 +10,7 @@ function unmCleanupRun(array $args): string {
     return trim($r['stdout']);
 }
 function unmCleanupRead(string $path): array {
+    if (class_exists('UnmAppdata', false) && UnmAppdata::journal($path, UNM_BOOT_DIR) && (file_exists($path) || is_link($path))) return unmAppdataJournalRead($path);
     if(!file_exists($path))return [];
     if(is_link($path))throw new RuntimeException('Linked cleanup records are not permitted.');
     $r=json_decode((string)file_get_contents($path),true,128,JSON_THROW_ON_ERROR);
@@ -18,6 +19,9 @@ function unmCleanupRead(string $path): array {
 }
 function unmCleanupStore(string $path,array $record): void {
     unmTransportPath($path);unmAtomicJson($path,$record);
+    // Journal commits already fsync the real appdata file and directory
+    // (and the flash locator on initial publication).
+    if (class_exists('UnmAppdata', false) && UnmAppdata::journal($path, UNM_BOOT_DIR)) return;
     unmCleanupRun(['sync','-f',$path]);
 }
 function unmCleanupHash(array $value): string {return hash('sha256',json_encode($value,JSON_UNESCAPED_SLASHES|JSON_THROW_ON_ERROR));}

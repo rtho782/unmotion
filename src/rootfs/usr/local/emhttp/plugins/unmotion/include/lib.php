@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-const UNM_VERSION = '0.5.4';
+const UNM_VERSION = '0.5.5';
+require_once __DIR__.'/appdata.php';
+require_once __DIR__.'/task-runtime.php';
 require_once __DIR__.'/ssh-keys.php';
 require_once __DIR__.'/ssh-cipher.php';
 require_once __DIR__.'/pairing-trust.php';
@@ -208,19 +210,21 @@ function unmDefaults(): array {
 }
 
 function unmLoadJson(string $path, array $default = []): array {
+    if (UnmAppdata::journal($path, UNM_BOOT_DIR) && (file_exists($path) || is_link($path))) return unmAppdataJournalRead($path);
     if (!is_file($path)) return $default;
     $data = json_decode((string)file_get_contents($path), true);
     return is_array($data) ? $data : $default;
 }
 
 function unmAtomicJson(string $path, array $data): void {
+    if (UnmAppdata::journal($path, UNM_BOOT_DIR)) {
+        (new UnmAppdata())->write($path, $data);
+        return;
+    }
     $dir = dirname($path);
     if (!is_dir($dir)) mkdir($dir, 0700, true);
-    $tmp = $path . '.tmp.' . getmypid();
     $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
-    if (file_put_contents($tmp, $json, LOCK_EX) === false) throw new RuntimeException("Unable to write $tmp");
-    chmod($tmp, 0600);
-    if (!rename($tmp, $path)) throw new RuntimeException("Unable to replace $path");
+    UnmAppdata::commit($path, $json, false);
 }
 
 function unmShellValue(mixed $value): string {
@@ -234,10 +238,7 @@ function unmWriteCfg(string $path, array $values): void {
         if (!preg_match('/^[A-Z0-9_]+$/', (string)$key)) continue;
         $lines[] = $key . '=' . unmShellValue($value);
     }
-    $tmp = $path . '.tmp.' . getmypid();
-    file_put_contents($tmp, implode("\n", $lines) . "\n", LOCK_EX);
-    chmod($tmp, 0600);
-    rename($tmp, $path);
+    UnmAppdata::commit($path, implode("\n", $lines) . "\n", false);
 }
 
 function unmLoadConfig(): array {
@@ -1648,8 +1649,13 @@ function unmTestPeer(string $id): array {
     $caps=json_decode($r['stdout'],true); if (!is_array($caps)) throw new RuntimeException('Invalid capabilities response.');
     if (($caps['protocolVersion']??null)!==UNM_PROTOCOL || empty($caps['features']['restrictedSshTransport'])) throw new RuntimeException('Upgrade both hosts to protocol 7 before using this pairing.');
     if (($peer['hostId']??'')!=='' && ($caps['hostId']??'')!==$peer['hostId']) throw new RuntimeException('Peer host identity changed. Remove and re-pair it before migration.');
+    $previous=(array)($peer['lastCapabilities']??[]);
     $peer['lastCapabilities']=$caps; $peer['lastContact']=date(DATE_ATOM); $peer['name']=$caps['hostname']??$peer['name']; $peer['pluginVersion']=$caps['pluginVersion']??($peer['pluginVersion']??'');
-    unmAtomicJson(unmPeerPath($id),$peer); return $peer;
+    // Always return the fresh response for admission. An observation of
+    // changing free RAM alone is not a change to the persistent pairing.
+    if (array_diff_key($previous,['resources'=>true]) !== array_diff_key($caps,['resources'=>true]))
+        unmAtomicJson(unmPeerPath($id),$peer);
+    return $peer;
 }
 
 function unmDiscover(): array {
@@ -1791,7 +1797,9 @@ function unmReplicationPolicy(string $id): array {
 }
 
 function unmReplicationDurableState(string $id): array {
-    return unmLoadJson(unmReplicationPath($id).'/state.json');
+    $record = unmAppdataJournalRead(unmReplicationPath($id).'/state.json');
+    if (($record['id'] ?? '') !== $id) throw new RuntimeException('Missing or inconsistent replication checkpoint identity.');
+    return $record;
 }
 
 /** Last authenticated destination observation, for display only. */
@@ -1804,7 +1812,10 @@ function unmReplicationPointInventoryEvidence(array $reply): array {
 }
 /** The replication worker holds its policy lock while recording this reply. */
 function unmReplicationRememberPointInventory(string $id,array $reply): void {
-    unmReplicationPolicy($id);$state=unmReplicationDurableState($id);$state['pointInventory']=unmReplicationPointInventoryEvidence($reply);unmAtomicJson(unmReplicationPath($id).'/state.json',$state);
+    unmReplicationPolicy($id);$state=unmReplicationDurableState($id);$state['pointInventory']=unmReplicationPointInventoryEvidence($reply);
+    unset($state['destinationInventoryPending'], $state['destinationPrunePending']);
+    $state['updatedAt']=date(DATE_ATOM);
+    unmAtomicJson(unmReplicationPath($id).'/state.json',$state);
 }
 
 function unmReplicationActiveStates(): array {
@@ -1855,7 +1866,11 @@ function unmReplications(): array {
     unmEnsureDirs();$out=[];
     foreach(glob(UNM_REPLICATIONS_DIR.'/*/policy.json')?:[] as $path){
         $id=basename(dirname($path));
-        try{$out[]=unmReplication($id);}catch(Throwable $ignored){}
+        try{$out[]=unmReplication($id);}catch(Throwable $e){
+            $policy=unmLoadJson($path);
+            $out[]=['id'=>$id,'vmName'=>$policy['vmName']??$id,'peerName'=>$policy['peerName']??'',
+                'state'=>'BLOCKED','checkpointError'=>$e->getMessage()];
+        }
     }
     usort($out,static fn(array $a,array $b):int=>strcasecmp((string)($a['vmName']??''),(string)($b['vmName']??''))?:strcmp((string)($a['id']??''),(string)($b['id']??'')));
     return $out;
@@ -1897,6 +1912,7 @@ function unmReplicationZvolUsedByOtherVm(string $dataset,string $excludeUuid): b
 }
 
 function unmReplicationPreflight(string $vmIdentifier,string $peerId,array $options=[],?array $cycle=null): array {
+    (new UnmAppdata())->root();
     if($vmIdentifier==='')throw new InvalidArgumentException('Select a VM.');
     $rpo=unmValidateReplicationRpo((int)($options['rpoSeconds']??$options['rpo_seconds']??3600));
     $retention=unmValidateReplicationRetention($rpo,(int)($options['retentionCount']??$options['retention_count']??1));
@@ -1974,6 +1990,7 @@ function unmReplicationPreflight(string $vmIdentifier,string $peerId,array $opti
 }
 
 function unmCreateReplication(array $input): array {
+    (new UnmAppdata())->root();
     $vmId=(string)($input['vm_id']??$input['vmUuid']??'');$peerId=(string)($input['peer_id']??$input['peerId']??'');
     $vm=unmParseVm($vmId);$peer=unmPeer($peerId);$pairLock=unmReplicationPairLock((string)$vm['uuid'],(string)$peer['hostId']);
     $cycle=unmReplicationSelectCycle((string)$vm['uuid'],(string)$peer['hostId'],true);
@@ -1983,8 +2000,11 @@ function unmCreateReplication(array $input): array {
     $enabled=filter_var($input['enabled']??true,FILTER_VALIDATE_BOOLEAN,FILTER_NULL_ON_FAILURE);if($enabled===null)throw new InvalidArgumentException('Invalid replication enabled state.');
     $now=date(DATE_ATOM);$policy=['id'=>$id,'enabled'=>$enabled,'vmUuid'=>(string)$pre['vm']['uuid'],'vmName'=>(string)$pre['vm']['name'],'peerId'=>$peerId,'peerName'=>(string)($pre['peer']['name']??$pre['peer']['host']??''),'peerHostId'=>(string)($pre['peer']['hostId']??''),'rpoSeconds'=>(int)$pre['rpoSeconds'],'retentionCount'=>(int)$pre['retentionCount'],'tpmInitialMode'=>(string)$pre['tpmInitialMode'],'storage'=>$pre['storage'],'createdAt'=>$now,'updatedAt'=>$now];
     if(isset($pre['incarnation']))$policy['incarnation']=$pre['incarnation'];
-    unmAtomicJson($dir.'/policy.json',$policy);unmAtomicJson($dir.'/state.json',['id'=>$id,'state'=>$policy['enabled']?'IDLE':'PAUSED','generation'=>0,'baseSnapshot'=>'','basePointId'=>'','pending'=>null,'lastSuccessAt'=>null,'nextDueAt'=>$policy['enabled']?$now:null,'updatedAt'=>$now]);
+    // A scheduler-visible policy is the final publish step, not a promise
+    // that its checkpoint will eventually exist.
+    unmAtomicJson($dir.'/state.json',['id'=>$id,'state'=>$policy['enabled']?'IDLE':'PAUSED','generation'=>0,'baseSnapshot'=>'','basePointId'=>'','pending'=>null,'lastSuccessAt'=>null,'nextDueAt'=>$policy['enabled']?$now:null,'updatedAt'=>$now]);
     unmWriteCfg($dir.'/request.cfg',['REPLICATION_ID'=>$id,'VM_UUID'=>$policy['vmUuid'],'VM_NAME'=>$policy['vmName'],'PEER_ID'=>$peerId]);
+    unmAtomicJson($dir.'/policy.json',$policy);
     return unmReplication($id);
 }
 
@@ -2009,12 +2029,15 @@ function unmUpdateReplication(string $id,array $input): array {
 function unmSetReplicationEnabled(string $id,bool $enabled): array {
     $admissionLock=unmRetirementAdmissionLock($id);
     unmRetirementAssertOpen($id);
-    $policyLock=unmAcquireReplicationPolicyLock($id);$policy=unmReplicationPolicy($id);unmRecoveryAssertLegacyVmAvailable((string)$policy['vmUuid'],'Replication policy mutation');$policy['enabled']=$enabled;$policy['updatedAt']=date(DATE_ATOM);unmAtomicJson(unmReplicationPath($id).'/policy.json',$policy);
-    $state=unmReplicationDurableState($id);$state['state']=$enabled?'IDLE':'PAUSED';$state['nextDueAt']=$enabled?date(DATE_ATOM):null;$state['updatedAt']=date(DATE_ATOM);unmAtomicJson(unmReplicationPath($id).'/state.json',$state);
+    $policyLock=unmAcquireReplicationPolicyLock($id);$policy=unmReplicationPolicy($id);unmRecoveryAssertLegacyVmAvailable((string)$policy['vmUuid'],'Replication policy mutation');$state=unmReplicationDurableState($id);
+    (new UnmAppdata())->root();
+    $policy['enabled']=$enabled;$policy['updatedAt']=date(DATE_ATOM);unmAtomicJson(unmReplicationPath($id).'/policy.json',$policy);
+    $state['state']=$enabled?'IDLE':'PAUSED';$state['nextDueAt']=$enabled?date(DATE_ATOM):null;$state['updatedAt']=date(DATE_ATOM);unmAtomicJson(unmReplicationPath($id).'/state.json',$state);
     return unmReplication($id);
 }
 
 function unmLaunchReplicationWorker(string $id,string $reason='manual'): int {
+    (new UnmAppdata())->root();
     $admissionLock=unmRetirementAdmissionLock($id);
     unmRetirementAssertOpen($id);
     $policyLock=unmAcquireReplicationPolicyLock($id);$policy=unmReplicationPolicy($id);if(empty($policy['enabled']))throw new RuntimeException('Replication policy is paused.');
@@ -2145,6 +2168,7 @@ function unmNormaliseReplicaStoragePlan(array $items): array {
 }
 
 function unmReplicaPreflight(array $request): array {
+    (new UnmAppdata())->root();
     $identity=unmValidateReplicaRequestIdentity($request);$storage=unmNormaliseReplicaStoragePlan((array)($request['storage']??[]));$dir=unmReplicaPath($identity['sourceHostId'],$identity['replicationId']);$existing=unmLoadJson($dir.'/manifest.json');
     if(file_exists($dir.'/retirement.json'))throw new RuntimeException('This replica reservation is retired or ending; it cannot receive a new generation.');
     if(isset($identity['incarnation'])&&!$existing)unmReplicaAssertPriorCyclesEnded($identity,$dir);
@@ -2171,7 +2195,9 @@ function unmReplicaPreflight(array $request): array {
         if(!is_dir($stateDirectory)&&!mkdir($stateDirectory,0700,true)&&!is_dir($stateDirectory))throw new RuntimeException('Unable to create replica state directory.');
         $now=date(DATE_ATOM);$manifest=array_replace($existing,['replicationId'=>$identity['replicationId'],'sourceHostId'=>$identity['sourceHostId'],'destinationHostId'=>$identity['destinationHostId'],'vmUuid'=>$identity['vmUuid'],'vmName'=>$identity['vmName'],'state'=>(string)($existing['state']??'RESERVED'),'storage'=>$storage,'stateDirectory'=>$stateDirectory,'points'=>(array)($existing['points']??[]),'currentPointId'=>$existing['currentPointId']??null,'createdAt'=>$existing['createdAt']??$now,'updatedAt'=>$now]);
         if(isset($identity['incarnation']))$manifest['incarnation']=$identity['incarnation'];
-        unmAtomicJson($dir.'/manifest.json',$manifest);$existing=$manifest;
+        if (!$existing || array_diff_key($manifest, ['updatedAt'=>true]) !== array_diff_key($existing, ['updatedAt'=>true])) {
+            unmAtomicJson($dir.'/manifest.json',$manifest);$existing=$manifest;
+        }
     }
     return ['accepted'=>true,'hostId'=>unmHostId(),'replicationProtocolVersion'=>UNM_REPLICATION_PROTOCOL,'stateDirectory'=>$stateDirectory,'manifest'=>$existing?:null];
 }
@@ -2291,6 +2317,7 @@ function unmReplicaSnapshotHoldTags(string $snapshot): array {
 }
 
 function unmReplicaPublish(array $request): array {
+    (new UnmAppdata())->root();
     $identity=unmValidateReplicaRequestIdentity($request);$recoveryLock=unmRecoveryAcquireLock($identity['replicationId']);try{$dir=unmReplicaPath($identity['sourceHostId'],$identity['replicationId']);$manifest=unmLoadJson($dir.'/manifest.json');if(!$manifest)throw new RuntimeException('Replica must be reserved before publishing a recovery point.');
     unmRecoveryAssertReplicaMutationAllowed($identity['sourceHostId'],$identity['replicationId']);
     unmAssertReplicaVmUuidUndefined($identity['vmUuid']);
@@ -2397,6 +2424,7 @@ function unmGarbageCollectReplicaCheckpointArchives(array $points,string $stateD
 }
 
 function unmReplicaPrune(array $request): array {
+    (new UnmAppdata())->root();
     $identity=unmValidateReplicaRequestIdentity($request,false);$recoveryLock=unmRecoveryAcquireLock($identity['replicationId']);try{$dir=unmReplicaPath($identity['sourceHostId'],$identity['replicationId']);$manifest=unmLoadJson($dir.'/manifest.json');if(!$manifest)throw new RuntimeException('Replica inventory not found.');
     unmRecoveryAssertReplicaMutationAllowed($identity['sourceHostId'],$identity['replicationId']);
     if(($manifest['vmUuid']??'')!==$identity['vmUuid'])throw new RuntimeException('Replica inventory VM identity does not match.');
@@ -3722,10 +3750,11 @@ function unmSeed(string $id): array {
     $dir=unmSeedPath($id);$seed=unmLoadJson($dir.'/seed.json');if(!$seed)throw new RuntimeException('Prepared copy not found.');return $seed;
 }
 
-function unmSeeds(): array {
+function unmSeeds(bool $withProgress=false): array {
     unmEnsureDirs();$out=[];$jobs=unmJobs();
     foreach(glob(UNM_SEEDS_DIR.'/*/seed.json')?:[] as $file){
         $seed=unmLoadJson($file);if(!$seed)continue;$changed=0;$unknown=false;
+        if($withProgress)$seed=unmTransferView('seed',$seed);
         if(($seed['state']??'')==='READY')foreach($seed['storage']??[] as $item){
             $kind=(string)($item['kind']??'');$src=(string)($item['source']??'');$snap=(string)($item['snapshot']??'');
             if(in_array($kind,['zvol','dataset'],true)&&$src!==''&&$snap!==''){
@@ -3744,7 +3773,7 @@ function unmSeeds(): array {
 }
 
 function unmLaunchSeedWorker(string $id): int {
-    $dir=unmSeedPath($id);$cmd='nohup setsid /usr/local/sbin/unmotion-seed-worker '.escapeshellarg($id).' >>'.escapeshellarg($dir.'/launcher.log').' 2>&1 & echo $!';
+    unmSeedPath($id);$cmd='nohup setsid /usr/local/sbin/unmotion-seed-worker '.escapeshellarg($id).' >>'.escapeshellarg(unmTaskLog('seed',$id,'launcher.log')).' 2>&1 & echo $!';
     $r=unmRun($cmd,null,10);$pid=(int)trim($r['stdout']);if($r['code']!==0||$pid<=0)throw new RuntimeException('Unable to launch Warm Move worker: '.trim($r['stderr']));return $pid;
 }
 
@@ -3776,7 +3805,7 @@ function unmStartSeedAdmitted(string $vmIdentifier,string $peerId,string $action
     $seed['storageClaims']=$claims;$seed['peerHostId']=(string)($pre['destination']['hostId']??'');
     $seed['protocolVersion']=UNM_PROTOCOL;
     if(!$existing){$seed['executionSchema']=1;$seed['storageStarted']=false;$seed['executionBootId']=unmSeedExecutionBootId();}
-    unmAtomicJson($dir.'/seed.json',$seed);file_put_contents($dir.'/seed.log','',FILE_APPEND);chmod($dir.'/seed.log',0600);unmLaunchSeedWorker($id);return unmSeed($id);
+    unmAtomicJson($dir.'/seed.json',$seed);unmLaunchSeedWorker($id);return unmSeed($id);
 }
 
 function unmResumeSeedAdmitted(string $id): array {
@@ -4127,7 +4156,7 @@ function unmScheduleSourceCleanup(array $request): array {
         'sourcePeerId'=>$peer['id'],'soakSeconds'=>$soakSeconds,'state'=>'scheduled','scheduledAt'=>date(DATE_ATOM),
     ];
     unmAtomicJson($dir . '/source-cleanup-request.json', $payload);
-    $cmd = 'nohup setsid /usr/local/sbin/unmotion-soak-cleanup ' . escapeshellarg($jobId) . ' >>' . escapeshellarg($dir . '/source-cleanup-launcher.log') . ' 2>&1 & echo $!';
+    $cmd = 'nohup setsid /usr/local/sbin/unmotion-soak-cleanup ' . escapeshellarg($jobId) . ' >>' . escapeshellarg(unmTaskLog('incoming',$jobId,'source-cleanup-launcher.log')) . ' 2>&1 & echo $!';
     $r = unmRun($cmd, null, 10);
     $pid = (int)trim($r['stdout']);
     if ($r['code'] !== 0 || $pid <= 0) throw new RuntimeException('Unable to launch delayed source cleanup: ' . trim($r['stderr']));
@@ -4239,7 +4268,7 @@ function unmFinalizeSourceCleanupLocked(string $jobId, string $destinationHostId
         $job['sourceCleanup'] = ['state'=>'complete','completedAt'=>date(DATE_ATOM),'removed'=>$removed];
         $job['updatedAt'] = date(DATE_ATOM); unmAtomicJson($jobDir . '/job.json', $job);
     }
-    file_put_contents($jobDir . '/migration.log', date('Y-m-d H:i:s') . " Source cleanup authorised by destination after validation; removed: " . implode(', ', $removed) . "\n", FILE_APPEND | LOCK_EX);
+    file_put_contents(unmTaskLog('job',$jobId,'migration.log'), date('Y-m-d H:i:s') . " Source cleanup authorised by destination after validation; removed: " . implode(', ', $removed) . "\n", FILE_APPEND | LOCK_EX);
     return ['success'=>true,'removed'=>$removed];
 }
 

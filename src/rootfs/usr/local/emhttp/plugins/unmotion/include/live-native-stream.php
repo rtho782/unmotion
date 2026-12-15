@@ -41,7 +41,7 @@ function unmLiveNativeRelay(string $id,string $channel): void {
     if(!in_array($channel,['memory','disk'],true))throw new RuntimeException('Invalid native data channel.');$j=unmLiveJob($id);if($j['role']!=='source'||!unmLiveAlive($j))throw new RuntimeException('Inactive source relay.');
     $runtime=unmLiveRuntime($id);unmLivePrivateDir($runtime);$path=$runtime.'/'.$channel.'.sock';if(file_exists($path)||is_link($path))throw new RuntimeException('Relay socket already exists.');
     $listener=stream_socket_server('unix://'.$path,$error,$text);if(!$listener)throw new RuntimeException('Cannot bind native data admission socket.');chmod($path,0600);stream_set_blocking($listener,false);
-    $token=trim((string)file_get_contents($runtime.'/token'));$peer=unmLivePeerForJob($j);$connections=[];$log=fopen(dirname(unmLiveJobPath($id)).'/transport.log','a');
+    $token=trim((string)file_get_contents($runtime.'/token'));$peer=unmLivePeerForJob($j);$connections=[];$log=fopen(unmTaskLog('live',$id,'transport.log'),'a');
     try{while(unmLiveAlive($j)){
         $r=[$listener];$w=[];$e=[];if(@stream_select($r,$w,$e,0,100000)===false)throw new RuntimeException('Native admission socket failed.');
         if($r){$client=@stream_socket_accept($listener,0);if($client){if(count($connections)>=unmLiveDataLimit($j,$channel)){fclose($client);throw new RuntimeException('Too many migration data connections.');}

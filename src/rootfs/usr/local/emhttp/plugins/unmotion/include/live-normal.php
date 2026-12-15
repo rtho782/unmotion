@@ -113,7 +113,7 @@ function unmLiveNormalRequirePeer(array $peer): void {
 }
 function unmLiveNormalQueue(string $id): void {
     $j=unmLiveJob($id);if(!in_array($j['state'],['COMPLETE','FAILED','CANCELLED'],true))return;$path=dirname(unmLiveJobPath($id)).'/finish-process.json';if(unmProcessRecordedWorker($path,'/usr/local/sbin/unmotion-live-finish',[$id]))return;
-    $r=unmRun('nohup setsid /usr/local/sbin/unmotion-live-finish '.escapeshellarg($id).' >>'.escapeshellarg(dirname($path).'/finish.log').' 2>&1 </dev/null &',null,5);if($r['code']!==0)throw new RuntimeException('Completion worker could not start.');
+    $r=unmRun('nohup setsid /usr/local/sbin/unmotion-live-finish '.escapeshellarg($id).' >>'.escapeshellarg(unmTaskLog('live',$id,'finish.log')).' 2>&1 </dev/null &',null,5);if($r['code']!==0)throw new RuntimeException('Completion worker could not start.');
 }
 function unmLiveNormalFinish(string $id): void {
     $j=unmLiveJob($id);$until=microtime(true)+8;do{$worker=unmProcessRecordedWorker(dirname(unmLiveJobPath($id)).'/process.json','/usr/local/sbin/unmotion-live-worker',[$id]);if(!$worker)break;usleep(100000);}while(microtime(true)<$until);

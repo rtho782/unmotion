@@ -433,7 +433,7 @@ function unmLiveCreate(string $uuid,string $peerId,array $options=[]): array {
         unmLivePrivateDir($j['runtime']);file_put_contents($j['runtime'].'/token',$token);chmod($j['runtime'].'/token',0600);unmLiveStoreJob($j);
         flock($vmLock,LOCK_UN);fclose($vmLock);
         flock($lock,LOCK_UN);fclose($lock);$lock=null;
-        $r=unmRun('nohup setsid /usr/local/sbin/unmotion-live-worker '.escapeshellarg($id).' >>'.escapeshellarg(dirname(unmLiveJobPath($id)).'/launcher.log').' 2>&1 < /dev/null &',null,5);
+        $r=unmRun('nohup setsid /usr/local/sbin/unmotion-live-worker '.escapeshellarg($id).' >>'.escapeshellarg(unmTaskLog('live',$id,'launcher.log')).' 2>&1 < /dev/null &',null,5);
         if($r['code']!==0)throw new RuntimeException('Unable to launch live migration worker.');return ['id'=>$id,'state'=>'QUEUED'];
     }finally{if(is_resource($lock)){flock($lock,LOCK_UN);fclose($lock);}}
 }
@@ -525,7 +525,7 @@ function unmLiveRunWorker(string $id): void {
             unmLiveLog($id,'Native OpenSSH/libvirt handover; cipher '.$j['sshCipher'].'; no custom payload relay or RPC filter. Persistent start fences remain armed until reconciliation.');
         }else{
         unmLivePrivateDir('/var/lib/unmotion');unmNativeWrite('/var/lib/unmotion/live-client-state.json',['jobId'=>$id,'bootId'=>unmNativeBoot()]);file_put_contents('/var/lib/unmotion/live-client-job',$id);chmod('/var/lib/unmotion/live-client-job',0600);
-        foreach(['memory','disk'] as $channel){$p=proc_open(['/usr/local/sbin/unmotion-live-io','relay',$id,$channel],[0=>['file','/dev/null','r'],1=>['file',dirname(unmLiveJobPath($id)).'/relay.log','a'],2=>['file',dirname(unmLiveJobPath($id)).'/relay.log','a']],$unused);if(!$p)throw new RuntimeException('Cannot start live data relay.');$relay[]=['handle'=>$p,'identity'=>unmProcessSnapshot(proc_get_status($p)['pid'])];}
+        foreach(['memory','disk'] as $channel){$p=proc_open(['/usr/local/sbin/unmotion-live-io','relay',$id,$channel],[0=>['file','/dev/null','r'],1=>['file',unmTaskLog('live',$id,'relay.log'),'a'],2=>['file',unmTaskLog('live',$id,'relay.log'),'a']],$unused);if(!$p)throw new RuntimeException('Cannot start live data relay.');$relay[]=['handle'=>$p,'identity'=>unmProcessSnapshot(proc_get_status($p)['pid'])];}
         $until=microtime(true)+5;while(!file_exists($j['runtime'].'/memory.sock')||!file_exists($j['runtime'].'/disk.sock')){if(microtime(true)>$until)throw new RuntimeException('Live relay did not become ready.');usleep(100000);}
         }
         if(is_file($j['runtime'].'/cancel'))throw new RuntimeException('Cancelled before native migration.');

@@ -79,7 +79,8 @@ final class UnmReportRedactor {
 /** Exact, regular, non-linked job files only. Reads never follow arbitrary paths. */
 function unmReportRead(string $dir, string $name, int $limit, bool $tail = false): array {
     if (!in_array($name, ['job.json','source.xml','destination.xml','disks.json','remote-capabilities.json','migration.log'], true)) throw new InvalidArgumentException('Diagnostic file not allowed.');
-    $path = $dir.'/'.$name;
+    $path = $name==='migration.log' && defined('UNM_JOBS_DIR') && dirname($dir)===UNM_JOBS_DIR
+        ? unmTaskLog('job',basename($dir),$name,$dir) : $dir.'/'.$name;
     $st = @lstat($path);
     if (!$st || ($st['mode'] & 0170000) !== 0100000 || $st['nlink'] !== 1 || realpath($path) !== $path) return ['text'=>'','note'=>$name.': missing or unsafe file; omitted'];
     $f = @fopen($path, 'rb');

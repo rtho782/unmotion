@@ -275,7 +275,7 @@ function unmResolveMigration(string $id,bool $commit=false): array {
         ][$policy];
         if(!empty($job['request']['WARM_SEED_ID']))$job['message'].=' Prepared Warm Move snapshots/staging were retained for inspection; resolution did not replay seed deletion.';
         $job['updatedAt']=date(DATE_ATOM);$job['manualResolution']=$journal;unmAtomicJson($path,$job);
-        file_put_contents($dir.'/migration.log',date('Y-m-d H:i:s').' '.$job['message']."\n",FILE_APPEND|LOCK_EX);
+        file_put_contents(unmTaskLog('job',$id,'migration.log'),date('Y-m-d H:i:s').' '.$job['message']."\n",FILE_APPEND|LOCK_EX);
         return $job;
     }finally{if(is_resource($vmLock)){flock($vmLock,LOCK_UN);fclose($vmLock);}flock($global,LOCK_UN);fclose($global);}
 }

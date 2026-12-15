@@ -60,6 +60,8 @@ cat <<EOF
 <PLUGIN name="&name;" author="&author;" version="&version;" pluginURL="$PLUGIN_URL" launch="&launch;" min="7.3.2" icon="exchange" support="https://github.com/rtho782/unmotion/issues">
 <CHANGES>
 ### unMotion $VERSION
+- Store changing replication checkpoints and inventories in appdata/unmotion. Back up this folder together with flash. An unrelated existing folder blocks setup; never downgrade across the storage change.
+- Reduce flash writes from transfer progress, logs and unchanged settings. Configuration, start fencing and recovery authority remain on flash.
 - Preserve the standard internal qemu-vdagent clipboard channel, without importing external host endpoints.
 - Accept verified /mnt/user source disks already open directly by the running QEMU. Destination disks still use direct pool paths; ambiguous aliases are rejected and cleanup never deletes by the share path.
 - Native full-copy live migration permits explicit writeback caching without adding --unsafe or disabling guest flushes.
@@ -91,6 +93,7 @@ printf '%s' '<FILE Run="/usr/bin/php"><INLINE><![CDATA['
 # upgradepkg replaces running scripts or the security upgrade revokes old keys.
 cat "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/include/process-identity.php"
 sed '1,2d' "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/include/process-upgrade.php"
+sed '1,2d' "$ROOT/src/rootfs/usr/local/emhttp/plugins/unmotion/include/appdata-location.php"
 # Pin the target's complete hook graph, not hashes chosen by installed code.
 printf '\nfunction unmProcessTargetFenceFiles(): array { return [\n'
 for file in etc/libvirt/hooks/qemu.d/50-unmotion-recovery usr/local/emhttp/plugins/unmotion/include/{native-fence,live-native-fence,live-firmware,live-storage,live-zvol-native,live-tpm,xml-canonical,clipboard-channel}.php; do
@@ -104,7 +107,23 @@ printf '\nfunction unmProcessTargetFenceTransitions(): array { return '
 php -r '$v=json_decode(file_get_contents($argv[1]),true,32,JSON_THROW_ON_ERROR);if(!is_array($v))exit(1);$paths=["/etc/libvirt/hooks/qemu.d/50-unmotion-recovery"];foreach(["native-fence","live-native-fence","live-firmware","live-storage","live-zvol-native","live-tpm","xml-canonical","clipboard-channel"] as $name)$paths[]="/usr/local/emhttp/plugins/unmotion/include/$name.php";$target=[];foreach($paths as $path){$hash=hash_file("sha256",$argv[2].$path);if($hash===false)exit(1);$target[$path]=$hash;}$current=[];foreach($v as $entry){if(!is_array($entry)||!isset($entry["from"],$entry["to"]))exit(1);if($entry["to"]===$target)$current[]=$entry;}var_export($current);' "$ROOT/compatibility/native-fence-transitions.json" "$STAGE"
 printf '; }\n'
 cat <<'EOF'
-try { unmProcessPreinstall(); } catch (Throwable $error) { echo 'unMotion update blocked: '.$error->getMessage()."\n"; exit(1); }
+$checkingFolder = true;
+try {
+    (new UnmAppdataLocation())->check();
+    $checkingFolder = false;
+    unmProcessPreinstall();
+} catch (Throwable $error) {
+    echo 'unMotion update blocked: '.$error->getMessage()."\n";
+    // A first install has no unMotion helper yet. Use Unraid's own alert
+    // when the Plugins console only displays a generic PHP exit status.
+    $notify = '/usr/local/emhttp/webGui/scripts/notify';
+    if ($checkingFolder && is_executable($notify) && is_executable('/usr/bin/timeout')) {
+        $process = @proc_open(['/usr/bin/timeout','15',$notify,'-e','unMotion','-s','unMotion appdata setup blocked',
+            '-d',$error->getMessage(),'-i','alert'], [0=>['file','/dev/null','r'],1=>['file','/dev/null','w'],2=>['file','/dev/null','w']], $pipes);
+        if (is_resource($process)) proc_close($process);
+    }
+    exit(1);
+}
 ]]></INLINE></FILE>
 EOF
 cat <<EOF

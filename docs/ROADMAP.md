@@ -71,6 +71,12 @@ Acceptance on DEV01/DEV02 requires current outer-VM snapshots/backups and tests 
 
 Defer zvol/multiple-disk live migration, HTTPS transport and recovery arming after live hand-back unless separately brought into scope. A one-off live migration is not continuous replication: Beta5 already provides powered-off **Return to ordinary workflows** for settled live-managed VMs. Review that control's discoverability separately rather than conflating its ownership ledger with replication retirement.
 
+## Storage and replication
+
+### 0.5.5 — released
+
+Changing replication records now use private local appdata. Source and destination backup procedures must cover both flash and appdata. See the [storage guide](APPDATA.md) and [lab results](QUALIFICATION-0.5.5.md).
+
 ## Live migration follow-up
 
 ### 0.5.4 — released

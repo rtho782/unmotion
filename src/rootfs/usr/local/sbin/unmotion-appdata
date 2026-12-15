@@ -1,0 +1,25 @@
+#!/usr/bin/php
+<?php
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Richard Skinner
+declare(strict_types=1);
+require_once '/usr/local/emhttp/plugins/unmotion/include/lib.php';
+
+$runtime = '/run/unmotion';
+$notice = $runtime.'/appdata-error';
+try {
+    if (!is_dir($runtime) && !mkdir($runtime, 0700, true) && !is_dir($runtime)) throw new RuntimeException('Missing runtime directory.');
+    $lock = fopen($runtime.'/appdata.lock', 'ce');
+    if (!$lock || !flock($lock, LOCK_EX)) throw new RuntimeException('Unable to lock appdata setup.');
+    $store = new UnmAppdata();
+    if ($store->initialize() === null) exit(75); // early boot / array stopped
+    if (is_file($notice)) @unlink($notice);
+} catch (Throwable $e) {
+    $message = $e->getMessage();
+    if (@file_get_contents($notice) !== $message) {
+        file_put_contents($notice, $message, LOCK_EX);
+        unmRun(['/usr/local/sbin/unmotion-notify-critical', 'unMotion appdata unavailable', $message], null, 20);
+    }
+    if (($argv[1] ?? '') === '--install') echo "unMotion appdata setup blocked: $message\n";
+    exit(1);
+}
